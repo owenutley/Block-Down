@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { DailyDifficultyTier, getTierMeta } from '../../shared/difficultyTiers';
+import { TierGlyph } from './TierGlyph';
 import { cn } from '../utils';
 
 export type DifficultyBadgeProps = {
@@ -7,6 +8,7 @@ export type DifficultyBadgeProps = {
   size?: 'sm' | 'md' | 'lg';
   showPips?: boolean;
   showName?: boolean;
+  showGlyph?: boolean;
   showMetrics?: boolean;
   par?: number | undefined;
   blocksCount?: number | undefined;
@@ -18,6 +20,7 @@ export const DifficultyBadge = ({
   size = 'md',
   showPips = true,
   showName = true,
+  showGlyph = true,
   showMetrics = false,
   par,
   blocksCount,
@@ -41,6 +44,18 @@ export const DifficultyBadge = ({
         className
       )}
     >
+      {/* Geometric Difficulty Glyph */}
+      {showGlyph && (
+        <TierGlyph
+          tier={meta.tier}
+          colorHex={meta.colorHex}
+          className={cn(
+            'shrink-0 drop-shadow-sm',
+            isSmall ? 'w-3 h-3' : isLarge ? 'w-4.5 h-4.5' : 'w-3.5 h-3.5'
+          )}
+        />
+      )}
+
       {/* 6-Pip Difficulty Scale */}
       {showPips && (
         <div className="flex items-center gap-0.5 sm:gap-1 shrink-0" aria-label={`Difficulty Level ${meta.tier} of 6`}>

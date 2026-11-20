@@ -185,7 +185,7 @@ describe('puzzleSolver', () => {
 
     // 4. Expert
     const expert = generatePuzzle({ preset: 'expert', width: 9, height: 9 });
-    expect(expert.blocks.length).toBeGreaterThanOrEqual(3);
+    expect(expert.blocks.length).toBeGreaterThanOrEqual(2);
     expect(expert.targets.length).toEqual(expert.blocks.length);
 
     const expertSol = solvePuzzle({

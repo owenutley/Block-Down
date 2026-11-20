@@ -54,6 +54,8 @@ export const SlideMatchDevPanel = () => {
   const [selectedDifficulty, setSelectedDifficulty] = useState<SlideMatchDifficulty>('easy');
   const [puzzles, setPuzzles] = useState<SlideMatchPuzzle[]>([]);
   const [loading, setLoading] = useState(true);
+  const [showEraseAllConfirm, setShowEraseAllConfirm] = useState(false);
+  const [erasingAll, setErasingAll] = useState(false);
 
   // Editor State
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -371,6 +373,24 @@ export const SlideMatchDevPanel = () => {
     } catch (err) {
       console.error(err);
       showToast({ text: 'Failed to delete stage', appearance: 'neutral' });
+    }
+  };
+
+  const handleEraseAllStages = async () => {
+    setErasingAll(true);
+    try {
+      const res = await trpc.dev.clearSlideMatchPuzzles.mutate();
+      setPuzzles([]);
+      if (editingId) resetEditor();
+      setShowEraseAllConfirm(false);
+      showToast({ text: `Successfully erased all Slide Match stages (${res.count} removed)`, appearance: 'success' });
+      await loadAllPuzzles();
+    } catch (err) {
+      console.error('Failed to erase all Slide Match stages:', err);
+      const msg = err instanceof Error ? err.message : 'Failed to erase Slide Match stages';
+      showToast({ text: msg, appearance: 'neutral' });
+    } finally {
+      setErasingAll(false);
     }
   };
 
@@ -1102,11 +1122,59 @@ export const SlideMatchDevPanel = () => {
         <div className="lg:col-span-4 space-y-4">
           <div className="bg-gray-800/90 border border-gray-700 rounded-2xl p-5 shadow-xl space-y-4">
             <div className="flex items-center justify-between border-b border-gray-700 pb-3">
-              <h3 className="font-bold text-white text-base capitalize">
-                {selectedDifficulty} Stages ({filteredPuzzles.length})
-              </h3>
-              <span className="text-[10px] font-mono text-gray-400">Total in Tier</span>
+              <div>
+                <h3 className="font-bold text-white text-base capitalize">
+                  {selectedDifficulty} Stages ({filteredPuzzles.length})
+                </h3>
+                <span className="text-[10px] font-mono text-gray-400">{puzzles.length} Total Stages in DB</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowEraseAllConfirm(true)}
+                disabled={erasingAll}
+                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-500 text-white shadow-md flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                title="Erase all Slide Match stages from the database"
+              >
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
+                <span>Erase All</span>
+              </button>
             </div>
+
+            {showEraseAllConfirm && (
+              <div className="p-4 bg-red-950/80 border border-red-500/60 rounded-xl flex flex-col gap-3">
+                <div className="flex items-start gap-2.5 text-red-200 text-xs font-medium">
+                  <svg className="w-5 h-5 text-red-400 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                  </svg>
+                  <div>
+                    <p className="font-bold text-red-300">Permanently erase all Slide Match stages?</p>
+                    <p className="text-red-300/80 mt-0.5">
+                      This will delete all Slide Match stages across all difficulties from the database. This action cannot be undone.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex gap-2 justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setShowEraseAllConfirm(false)}
+                    disabled={erasingAll}
+                    className="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-700 hover:bg-gray-600 text-gray-200 transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleEraseAllStages()}
+                    disabled={erasingAll}
+                    className="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-500 text-white flex items-center gap-1.5 shadow-md shadow-red-950/50 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {erasingAll ? 'Erasing...' : 'Confirm Erase All'}
+                  </button>
+                </div>
+              </div>
+            )}
 
             {loading ? (
               <div className="text-center py-8 text-gray-400 text-xs font-mono animate-pulse">

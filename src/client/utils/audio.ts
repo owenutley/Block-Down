@@ -73,9 +73,13 @@ const playTone = (freq: number, type: OscillatorType, duration: number, startVol
   osc.stop(ctx.currentTime + duration);
 };
 
-export const playSlideSound = () => {
-  // Quick frequency sweep upwards for a sliding movement
-  playTone(220, 'triangle', 0.12, 0.08, 0.001, 440);
+export const playSlideSound = (distance: number = 1) => {
+  // Dynamic frequency sweep pitch-shifted higher for longer slides, culminating in an energetic kinetic whoosh
+  const dist = Math.max(1, Math.min(8, distance));
+  const baseFreq = 200 + (dist - 1) * 28; // 200Hz up to ~400Hz base
+  const endFreq = baseFreq * (1.6 + dist * 0.1);
+  const duration = Math.min(0.24, 0.08 + dist * 0.02);
+  playTone(baseFreq, 'triangle', duration, 0.09, 0.001, endFreq);
 };
 
 export const playBlockPushSound = () => {
@@ -369,4 +373,104 @@ export const playGameOverSound = () => {
     osc.start(noteTime);
     osc.stop(noteTime + 0.36);
   });
+};
+
+/**
+ * Gentle breathy glide chime when the Whisp moves across tiles
+ */
+export const playWhispGlideSound = () => {
+  const ctx = getAudioContext();
+  if (!ctx || isMuted) return;
+  if (ctx.state === 'suspended') {
+    void ctx.resume();
+  }
+
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+
+  // Soft organic sine/triangle sweep
+  osc.type = 'sine';
+  const startFreq = 220 + Math.random() * 40;
+  osc.frequency.setValueAtTime(startFreq, now);
+  osc.frequency.exponentialRampToValueAtTime(startFreq * 1.25, now + 0.1);
+
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(0.035, now + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+
+  osc.start(now);
+  osc.stop(now + 0.12);
+};
+
+/**
+ * Resonant ethereal harmonic chord when interacting with in-world monuments
+ */
+export const playMonumentHarmonic = (kind: 'daily' | 'archive' | 'tuning' | 'hearth' = 'daily') => {
+  const ctx = getAudioContext();
+  if (!ctx || isMuted) return;
+  if (ctx.state === 'suspended') {
+    void ctx.resume();
+  }
+
+  const now = ctx.currentTime;
+  const chords: Record<string, number[]> = {
+    daily: [523.25, 659.25, 783.99], // C5, E5, G5 (Bright pure triad)
+    archive: [440.0, 554.37, 659.25], // A4, C#5, E5 (Warm radiant amber)
+    tuning: [392.0, 493.88, 587.33], // G4, B4, D5 (Mystic harmonic)
+    hearth: [349.23, 440.0, 523.25], // F4, A4, C5 (Grounded warm hearth)
+  };
+
+  const freqs = chords[kind] ?? [523.25, 659.25, 783.99];
+
+  freqs.forEach((freq, idx) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, now + idx * 0.03);
+
+    const noteStart = now + idx * 0.03;
+    gain.gain.setValueAtTime(0.0001, noteStart);
+    gain.gain.linearRampToValueAtTime(0.045, noteStart + 0.05);
+    gain.gain.exponentialRampToValueAtTime(0.0001, noteStart + 0.7);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start(noteStart);
+    osc.stop(noteStart + 0.72);
+  });
+};
+
+/**
+ * Low ethereal boundary thud when attempting to step past the 15x15 void perimeter
+ */
+export const playBoundaryWarningSound = () => {
+  const ctx = getAudioContext();
+  if (!ctx || isMuted) return;
+  if (ctx.state === 'suspended') {
+    void ctx.resume();
+  }
+
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(90, now);
+  osc.frequency.exponentialRampToValueAtTime(35, now + 0.16);
+
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(0.06, now + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+
+  osc.start(now);
+  osc.stop(now + 0.17);
 };

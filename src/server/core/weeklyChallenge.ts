@@ -493,3 +493,28 @@ export async function claimPendingWeeklyReward(username: string): Promise<{
   };
 }
 
+/**
+ * Permanently delete all current and queued weekly challenge records
+ */
+export async function clearAllWeeklyChallenges(): Promise<number> {
+  const timing = getWeeklyCycleTiming();
+  const currentPuzzlesKey = `weekly:${timing.weekId}:puzzles`;
+  const nextPuzzlesKey = `weekly:${timing.nextWeekId}:puzzles`;
+  const archiveKey = `weekly:${timing.weekId}:archive`;
+
+  const currentRaw = await redis.get(currentPuzzlesKey);
+  const nextRaw = await redis.get(nextPuzzlesKey);
+  const currentList: string[] = currentRaw ? JSON.parse(currentRaw) : [];
+  const nextList: string[] = nextRaw ? JSON.parse(nextRaw) : [];
+
+  for (const pId of [...currentList, ...nextList]) {
+    await redis.del(`weekly:puzzle_stats:${pId}`);
+  }
+
+  await redis.del(currentPuzzlesKey);
+  await redis.del(nextPuzzlesKey);
+  await redis.del(archiveKey);
+
+  return currentList.length + nextList.length;
+}
+

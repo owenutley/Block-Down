@@ -31,6 +31,7 @@ export const GameContainer = ({
   onEquipTrail,
   streak = 0,
   currency = 0,
+  onOpenDevPanel,
 }: {
   difficulty: GameDifficulty | 'custom';
   customPuzzle?: Puzzle | undefined;
@@ -51,6 +52,7 @@ export const GameContainer = ({
   onEquipTrail?: ((trailId: TrailId) => Promise<unknown> | undefined) | undefined;
   streak?: number;
   currency?: number;
+  onOpenDevPanel?: () => void;
 }) => {
   const [levelConfig, setLevelConfig] = useState<LevelConfig | null>(null);
   const [puzzleId, setPuzzleId] = useState<string | undefined>(undefined);
@@ -66,11 +68,11 @@ export const GameContainer = ({
     } catch {
       // ignore
     }
-    return 'standard';
+    return 'medium';
   };
 
   const [dailyTier, setDailyTier] = useState<DailyTier>(getInitialDailyTier);
-  const [dailyFormat, setDailyFormat] = useState<DailyFormatVersion>('v1_two_tier');
+  const [dailyFormat, setDailyFormat] = useState<DailyFormatVersion>('v2_six_tier');
   const [tiersData, setTiersData] = useState<{ easy: DailyTierInfo; standard: DailyTierInfo } | null>(null);
   const [allDailyTiers, setAllDailyTiers] = useState<DailyTierInfo[] | null>(null);
   const [easyPuzzle, setEasyPuzzle] = useState<Puzzle | null>(null);
@@ -93,8 +95,8 @@ export const GameContainer = ({
         if (!requestedTier) {
           try {
             const stored = localStorage.getItem('block_down_selected_tier');
-            if (stored === 'easy' || stored === 'standard') {
-              requestedTier = stored;
+            if (stored) {
+              requestedTier = stored as DailyTier;
               localStorage.removeItem('block_down_selected_tier');
             }
           } catch {
@@ -197,7 +199,7 @@ export const GameContainer = ({
     } else if (difficulty === 'custom') {
       trackClientEvent('screen_view_puzzle_maker');
     } else {
-      trackClientEvent('screen_view_campaign');
+      trackClientEvent('screen_view_story');
     }
     void fetchPuzzle();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -278,6 +280,7 @@ export const GameContainer = ({
       {...(difficulty !== 'custom' ? { difficulty } : {})}
       isCampaign={difficulty !== 'daily' && difficulty !== 'custom'}
       onReturnToMenu={onReturnToMenu}
+      onOpenDevPanel={onOpenDevPanel}
       puzzleId={puzzleId}
       refreshCurrency={refreshCurrency}
       activeTheme={activeTheme}

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { getTutorialPages, saveTutorialPage, deleteTutorialPage, reorderTutorialPages, DEFAULT_TUTORIAL_PAGES } from './howto';
+import { getTutorialPages, saveTutorialPage, deleteTutorialPage, reorderTutorialPages, clearAllTutorialPages, DEFAULT_TUTORIAL_PAGES } from './howto';
 
 vi.mock('@devvit/web/server', () => {
   const store: Record<string, string> = {};
@@ -54,5 +54,20 @@ describe('howto tutorial core', () => {
     const ids = initial.map((p) => p.id).reverse();
     const reordered = await reorderTutorialPages(ids);
     expect(reordered[0]?.id).toBe(ids[0]);
+  });
+
+  it('clears all tutorial pages', async () => {
+    await saveTutorialPage({
+      id: 'tut-clear-test',
+      order: 1,
+      title: 'Title',
+      subtitle: 'Sub',
+      icon: 'star',
+      description: 'Desc',
+    });
+    const count = await clearAllTutorialPages();
+    expect(count).toBeGreaterThanOrEqual(1);
+    const pages = await getTutorialPages();
+    expect(pages).toEqual([]);
   });
 });

@@ -47,13 +47,14 @@ export type Puzzle = {
   par?: number; // Target push count (saved par)
   playerMoves?: string[]; // Used for splash screen automated playback
   splashMovesCount?: number; // Used to customize the number of moves shown on the splash page
+  solutionMoves?: string[]; // Generated solution moves for automated verification/playback
   author?: string;
   theme?: string;
   character?: string;
   postId?: string;
 };
 
-export type DailyFormatVersion = 'v1_two_tier' | 'v2_six_tier';
+export type DailyFormatVersion = 'v1_two_tier' | 'v2_six_tier' | 'single_daily';
 
 export type DailyDifficultyTier = 1 | 2 | 3 | 4 | 5 | 6;
 
@@ -179,6 +180,7 @@ export type TutorialPage = {
 
 export type AnalyticsEventName =
   | 'screen_view_daily'
+  | 'screen_view_story'
   | 'screen_view_campaign'
   | 'screen_view_slidematch'
   | 'screen_view_weekly'

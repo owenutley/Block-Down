@@ -176,6 +176,7 @@ export const isSixTierDaily = (
   dailyNumber?: number | null,
   formatVersion?: string | null
 ): boolean => {
+  if (formatVersion === 'single_daily') return false;
   if (formatVersion === 'v2_six_tier') return true;
   if (formatVersion === 'v1_two_tier') return false;
   if (typeof dailyNumber === 'number' && dailyNumber > 0) {

@@ -256,3 +256,31 @@ export const listAllSurveys = async (): Promise<SurveyResultsData[]> => {
 
   return items;
 };
+
+/**
+ * Permanently delete all surveys and their vote data from the database
+ */
+export const clearAllSurveys = async (): Promise<number> => {
+  const listRaw = await redis.get(KEYS.ALL_SURVEYS);
+  if (!listRaw) return 0;
+
+  const surveyIds: string[] = JSON.parse(listRaw);
+  for (const id of surveyIds) {
+    const surveyJson = await redis.get(KEYS.SURVEY(id));
+    if (surveyJson) {
+      try {
+        const parsed = JSON.parse(surveyJson) as SurveyPostData;
+        if (parsed.postId) {
+          await redis.del(KEYS.SURVEY_POST(parsed.postId));
+        }
+      } catch {
+        // ignore
+      }
+    }
+    await redis.del(KEYS.SURVEY(id));
+    await redis.del(KEYS.SURVEY_VOTES(id));
+  }
+
+  await redis.del(KEYS.ALL_SURVEYS);
+  return surveyIds.length;
+};

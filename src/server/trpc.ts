@@ -24,6 +24,7 @@ import {
   initializeSamplePuzzles,
   deletePuzzle,
   clearAllPuzzles,
+  clearPuzzlesByDifficulty,
   getActivePuzzle,
   setActivePuzzle,
   getLeaderboard,
@@ -65,14 +66,15 @@ import {
   getUserStreakHistory,
   UserStreakData,
 } from './core/progress';
-import { createDailyPost, getDailyPuzzleCounter, syncDailyPostsWithPuzzles, createUserPuzzlePost, getPostIdForPuzzle, createSlideMatchPost } from './core/post';
-import { createSurveyPost, getSurveyForPost, getSurveyResults, submitSurveyVote, listAllSurveys } from './core/survey';
-import { getUserThemeStatus, purchaseTheme, setUserActiveTheme, getUserTrailStatus, purchaseTrail, setUserActiveTrail, getUserCharacterStatus, purchaseCharacter, setUserActiveCharacter, checkAndGrantCampaignRewards, grantCampaignReward, checkAndGrantStreakRewards, checkAndGrantChronolithReward } from './core/shop';
+import { createDailyPost, getDailyPuzzleCounter, syncDailyPostsWithPuzzles, createUserPuzzlePost, getPostIdForPuzzle, createSlideMatchPost, createMainGamePost } from './core/post';
+import { createSurveyPost, getSurveyForPost, getSurveyResults, submitSurveyVote, listAllSurveys, clearAllSurveys } from './core/survey';
+import { getUserThemeStatus, purchaseTheme, setUserActiveTheme, getUserTrailStatus, purchaseTrail, setUserActiveTrail, getUserCharacterStatus, purchaseCharacter, setUserActiveCharacter, checkAndGrantCampaignRewards, grantCampaignReward, checkAndGrantStreakRewards } from './core/shop';
 import { THEMES, ALL_SHAPE_IDS, ThemeId, CHARACTERS } from '../shared/themes';
 import { TRAILS, TrailId } from '../shared/trails';
 import { getAllThemeConfigs, updateThemeConfig, resetThemeConfig } from './core/theme';
-import { getTutorialPages, saveTutorialPage, deleteTutorialPage, reorderTutorialPages } from './core/howto';
+import { getTutorialPages, saveTutorialPage, deleteTutorialPage, reorderTutorialPages, clearAllTutorialPages } from './core/howto';
 import { generateScoreHash, verifyScoreComment } from './core/scoreVerification';
+import { recordCommunitySolve, getCommunityVaultStatus } from './core/communityVault';
 import { recordAnalyticsEvent, getAnalyticsDashboardData, resetAnalyticsData } from './core/analytics';
 import {
   registerWeeklyChallengeEntry,
@@ -83,6 +85,7 @@ import {
   getUserWeeklyAwards,
   checkPendingWeeklyReward,
   claimPendingWeeklyReward,
+  clearAllWeeklyChallenges,
 } from './core/weeklyChallenge';
 import {
   saveSlideMatchPuzzle,
@@ -90,6 +93,7 @@ import {
   getAllSlideMatchPuzzles,
   deleteSlideMatchPuzzle,
   reorderSlideMatchPuzzles,
+  clearAllSlideMatchPuzzles,
   getSlideMatchCampaignData,
   recordSlideMatchWin,
   initializeSlideMatchSamples,
@@ -155,9 +159,9 @@ async function updateUserStreakFlair(username: string, streak: number): Promise<
     const subredditName = context.subredditName;
     let flairText = '';
     if (streak >= 60) {
-      flairText = `🏛️ ${streak} Day Relic Mystic`;
+      flairText = `💠 ${streak} Day Lattice Master`;
     } else if (streak >= 30) {
-      flairText = `👑 ${streak} Day Streak Master`;
+      flairText = `👑 ${streak} Day Streak Sovereign`;
     } else if (streak >= 14) {
       flairText = `💎 ${streak} Day Streak`;
     } else if (streak >= 7) {
@@ -359,31 +363,41 @@ export const appRouter = t.router({
         const sanitizePuzzleMoves = (p: Puzzle | null): Puzzle | null => {
           if (!p) return null;
           const par = typeof p.par === 'number' && p.par > 0 ? p.par : calculatePuzzlePar(p);
-          if (isMod) return { ...p, par };
-          if (p.splashMovesCount && p.splashMovesCount > 0 && p.playerMoves) {
+          const previewCount = typeof p.splashMovesCount === 'number' && p.splashMovesCount > 0 ? p.splashMovesCount : 3;
+          const movesSource = (p.playerMoves && p.playerMoves.length > 0)
+            ? p.playerMoves
+            : (p.solutionMoves && p.solutionMoves.length > 0)
+              ? p.solutionMoves
+              : [];
+          const previewMoves = movesSource.length > 0 ? movesSource.slice(0, previewCount) : undefined;
+          if (isMod) {
             return {
               ...p,
               par,
-              playerMoves: p.playerMoves.slice(0, p.splashMovesCount),
+              playerMoves: previewMoves,
             };
           }
           return {
             ...p,
             par,
-            playerMoves: undefined,
+            playerMoves: previewMoves,
+            solutionMoves: undefined,
           };
         };
 
-        let selectedTier: DailyTier = 'standard';
+        let selectedTier: DailyTier = 'very-easy';
         if (input?.tier) {
           selectedTier = input.tier;
           if (username) {
             await redis.set(`user_selected_tier:${username}`, selectedTier);
           }
-        } else if (input?.isPlayMode && username) {
+        } else if (username) {
           const storedTier = await redis.get(`user_selected_tier:${username}`);
-          if (storedTier === 'easy' || storedTier === 'standard') {
-            selectedTier = storedTier;
+          const parsedTier = dailyTierEnum.safeParse(storedTier);
+          if (parsedTier.success) {
+            selectedTier = parsedTier.data;
+          } else if (storedTier === 'standard') {
+            selectedTier = 'standard';
           }
         }
 
@@ -422,7 +436,15 @@ export const appRouter = t.router({
 
           if (postId) {
             const rawPostId = postId.replace(/^t3_/, '');
+            const activeMainId = await redis.get('active_main_game_post_id');
+            if (activeMainId && (postId === activeMainId || rawPostId === activeMainId.replace(/^t3_/, ''))) {
+              return true;
+            }
+
             const isMainAppFlag =
+              (await redis.get(`main_game_post:${postId}`)) ||
+              (await redis.get(`main_game_post:t3_${rawPostId}`)) ||
+              (await redis.get(`main_game_post:${rawPostId}`)) ||
               (await redis.get(`main_app_post:${postId}`)) ||
               (await redis.get(`main_app_post:t3_${rawPostId}`)) ||
               (await redis.get(`main_app_post:${rawPostId}`));
@@ -511,8 +533,8 @@ export const appRouter = t.router({
                 const authorMatch = communityPuzzles.find((p) =>
                   Boolean(
                     p.author &&
-                      normalizedAuthor &&
-                      (p.author === normalizedAuthor || p.author.toLowerCase() === normalizedAuthor.toLowerCase())
+                    normalizedAuthor &&
+                    (p.author === normalizedAuthor || p.author.toLowerCase() === normalizedAuthor.toLowerCase())
                   )
                 );
                 if (authorMatch) {
@@ -596,20 +618,29 @@ export const appRouter = t.router({
               const targetDateStr = getProperDateFromPuzzleId(directMappedPuzzleId) || new Date().toISOString().split('T')[0] || '';
               const formatFromPost = postId ? await redis.get(`post_format_version:${postId}`) : null;
               const formatFromDate = targetDateStr ? await redis.get(`daily_format_version:${targetDateStr}`) : null;
-              const isSixTier = isSixTierDaily(numVal, formatFromPost || formatFromDate);
-              const dailyFormat: DailyFormatVersion = isSixTier ? 'v2_six_tier' : 'v1_two_tier';
+              const isSingleDaily = formatFromPost === 'single_daily' || formatFromDate === 'single_daily';
+              const isSixTier = !isSingleDaily && isSixTierDaily(numVal, formatFromPost || formatFromDate);
+              const dailyFormat: DailyFormatVersion = isSingleDaily ? 'single_daily' : (isSixTier ? 'v2_six_tier' : 'v1_two_tier');
+              const postDifficulty = (postId ? await redis.get(`post_difficulty:${postId}`) : null)
+                || (targetDateStr ? await redis.get(`daily_difficulty:${targetDateStr}`) : null)
+                || 'medium';
+              const difficulty: 'medium' | 'hard' = postDifficulty === 'hard' ? 'hard' : 'medium';
 
               const allDailyTiers: DailyTierInfo[] = isSixTier
                 ? await getAllDailyTiers(targetDateStr, completedPuzzles)
                 : [];
 
-              let activePuzzle = (selectedTier === 'easy' && easyPuzzle) ? easyPuzzle : directPuzzle;
-              if (isSixTier && selectedTier !== 'easy' && selectedTier !== 'standard') {
+              let activePuzzle = directPuzzle;
+              if (isSingleDaily) {
+                activePuzzle = directPuzzle;
+              } else if (isSixTier) {
                 const matchingTier = allDailyTiers.find((t) => t.tier === selectedTier);
                 if (matchingTier) {
                   const tierPuz = await getPuzzle(matchingTier.puzzleId);
                   if (tierPuz) activePuzzle = tierPuz;
                 }
+              } else if ((selectedTier === 'easy' || selectedTier === 'very-easy') && easyPuzzle) {
+                activePuzzle = easyPuzzle;
               }
 
               const [stats, leaderboard, isCurrentDaily, claimedStartBonus, claimedShareReward] = await Promise.all([
@@ -626,7 +657,8 @@ export const appRouter = t.router({
               return {
                 puzzle: sanitizePuzzleMoves(activePuzzle),
                 tier: selectedTier,
-                tiers: easyPuzzle ? {
+                difficulty,
+                tiers: isSingleDaily ? undefined : (easyPuzzle ? {
                   easy: {
                     tier: 'easy' as const,
                     puzzleId: easyPuzzle.id,
@@ -643,10 +675,10 @@ export const appRouter = t.router({
                     blocksCount: directPuzzle.blocks.length,
                     completed: completedPuzzles.includes(directPuzzle.id),
                   },
-                } : undefined,
+                } : undefined),
                 dailyFormat,
                 allTiers: isSixTier ? allDailyTiers : undefined,
-                easyPuzzle: easyPuzzle ? sanitizePuzzleMoves(easyPuzzle) : null,
+                easyPuzzle: isSingleDaily ? null : (easyPuzzle ? sanitizePuzzleMoves(easyPuzzle) : null),
                 standardPuzzle: sanitizePuzzleMoves(directPuzzle),
                 number: numVal,
                 fromPost: true,
@@ -827,20 +859,29 @@ export const appRouter = t.router({
         const targetDateStr = (puzzle ? getProperDateFromPuzzleId(puzzle.id) : null) || new Date().toISOString().split('T')[0] || '';
         const formatFromPost = postId ? await redis.get(`post_format_version:${postId}`) : null;
         const formatFromDate = targetDateStr ? await redis.get(`daily_format_version:${targetDateStr}`) : null;
-        const isSixTier = isSixTierDaily(numVal, formatFromPost || formatFromDate);
-        const dailyFormat: DailyFormatVersion = isSixTier ? 'v2_six_tier' : 'v1_two_tier';
+        const isSingleDaily = formatFromPost === 'single_daily' || formatFromDate === 'single_daily';
+        const isSixTier = !isSingleDaily && isSixTierDaily(numVal, formatFromPost || formatFromDate);
+        const dailyFormat: DailyFormatVersion = isSingleDaily ? 'single_daily' : (isSixTier ? 'v2_six_tier' : 'v1_two_tier');
+        const postDifficulty = (postId ? await redis.get(`post_difficulty:${postId}`) : null)
+          || (targetDateStr ? await redis.get(`daily_difficulty:${targetDateStr}`) : null)
+          || 'medium';
+        const difficulty: 'medium' | 'hard' = postDifficulty === 'hard' ? 'hard' : 'medium';
 
         const allDailyTiers: DailyTierInfo[] = isSixTier
           ? await getAllDailyTiers(targetDateStr, completedPuzzles)
           : [];
 
-        let activePuzzle = (selectedTier === 'easy' && easyPuzzle) ? easyPuzzle : puzzle;
-        if (isSixTier && selectedTier !== 'easy' && selectedTier !== 'standard') {
+        let activePuzzle = puzzle;
+        if (isSingleDaily) {
+          activePuzzle = puzzle;
+        } else if (isSixTier && selectedTier !== 'easy' && selectedTier !== 'standard') {
           const matchingTier = allDailyTiers.find((t) => t.tier === selectedTier);
           if (matchingTier) {
             const tierPuz = await getPuzzle(matchingTier.puzzleId);
             if (tierPuz) activePuzzle = tierPuz;
           }
+        } else if (selectedTier === 'easy' && easyPuzzle) {
+          activePuzzle = easyPuzzle;
         }
 
         const [stats, leaderboard, isCurrentDaily, claimedStartBonus, claimedShareReward] = await Promise.all([
@@ -859,7 +900,8 @@ export const appRouter = t.router({
         return {
           puzzle: sanitizePuzzleMoves(activePuzzle),
           tier: selectedTier,
-          tiers: easyPuzzle ? {
+          difficulty,
+          tiers: isSingleDaily ? undefined : (easyPuzzle ? {
             easy: {
               tier: 'easy' as const,
               puzzleId: easyPuzzle.id,
@@ -876,14 +918,15 @@ export const appRouter = t.router({
               blocksCount: puzzle.blocks.length,
               completed: completedPuzzles.includes(puzzle.id),
             },
-          } : undefined,
+          } : undefined),
           dailyFormat,
           allTiers: isSixTier ? allDailyTiers : undefined,
-          easyPuzzle: easyPuzzle ? sanitizePuzzleMoves(easyPuzzle) : null,
+          easyPuzzle: isSingleDaily ? null : (easyPuzzle ? sanitizePuzzleMoves(easyPuzzle) : null),
           standardPuzzle: sanitizePuzzleMoves(puzzle),
           number: numVal,
           fromPost: !!postId,
           isMainAppPost,
+          isMainGameScreen: isMainAppPost,
           isSlideMatchPost,
           isSurveyPost,
           surveyId: surveyId || undefined,
@@ -1291,6 +1334,11 @@ export const appRouter = t.router({
           times: input.solveTime ? [input.solveTime] : undefined,
           moves: input.moveCount ? [input.moveCount] : undefined,
         });
+
+        // Contribute solve to weekly Subreddit Co-Op Community Vault
+        if (isNewCompletion) {
+          void recordCommunitySolve();
+        }
 
         return {
           success: true,
@@ -2426,6 +2474,43 @@ export const appRouter = t.router({
       }),
 
     /**
+     * Post the Main Game Screen (15x15 Open World Void) directly to Reddit (Dev / Moderator only)
+     */
+    postMainGameScreen: devProcedure
+      .input(z.object({ title: z.string().optional() }).optional())
+      .mutation(async ({ input }) => {
+        const post = await createMainGamePost(input?.title);
+        return {
+          id: post?.id,
+          postId: post?.id,
+          url: post?.url ?? null,
+          success: Boolean(post?.id),
+        };
+      }),
+
+    /**
+     * Get the active Main Game Screen post ID and Reddit URL (Dev / Moderator only)
+     */
+    getMainGamePostStatus: devProcedure.query(async () => {
+      const activePostId = await redis.get('active_main_game_post_id');
+      let postUrl: string | null = null;
+      if (activePostId) {
+        try {
+          const isT3 = (id: string): id is `t3_${string}` => id.startsWith('t3_');
+          const t3Id: `t3_${string}` = isT3(activePostId) ? activePostId : `t3_${activePostId}`;
+          const postObj = await reddit.getPostById(t3Id).catch(() => null);
+          postUrl = postObj?.url ?? null;
+        } catch {
+          // ignore
+        }
+      }
+      return {
+        activePostId: activePostId || null,
+        postUrl,
+      };
+    }),
+
+    /**
      * Read any Redis key directly (Dev / Moderator only)
      */
     redisGet: devProcedure
@@ -2482,6 +2567,57 @@ export const appRouter = t.router({
         }
         return { success: false, message: 'No action specified' };
       }),
+
+    /**
+     * Erase all puzzles for a specific difficulty/tab (Dev / Moderator only)
+     */
+    clearDifficultyPuzzles: devProcedure
+      .input(z.object({ difficulty: z.enum(['easy', 'medium', 'hard', 'daily', 'tutorial', 'splash', 'custom']) }))
+      .mutation(async ({ input }) => {
+        const deletedCount = await clearPuzzlesByDifficulty(input.difficulty);
+        return { success: true, count: deletedCount, difficulty: input.difficulty };
+      }),
+
+    /**
+     * Erase all Slide Match stages (optionally by difficulty) (Dev / Moderator only)
+     */
+    clearSlideMatchPuzzles: devProcedure
+      .input(z.object({ difficulty: z.enum(['easy', 'medium', 'hard']).optional() }).optional())
+      .mutation(async ({ input }) => {
+        const deletedCount = await clearAllSlideMatchPuzzles(input?.difficulty);
+        return { success: true, count: deletedCount };
+      }),
+
+    /**
+     * Erase all surveys and associated votes/mappings (Dev / Moderator only)
+     */
+    clearSurveys: devProcedure.mutation(async () => {
+      const deletedCount = await clearAllSurveys();
+      return { success: true, count: deletedCount };
+    }),
+
+    /**
+     * Erase all tutorial / how-to pages (Dev / Moderator only)
+     */
+    clearTutorialPages: devProcedure.mutation(async () => {
+      const deletedCount = await clearAllTutorialPages();
+      return { success: true, count: deletedCount };
+    }),
+
+    /**
+     * Erase all weekly challenge contests, archives, and pool data (Dev / Moderator only)
+     */
+    clearWeeklyChallenges: devProcedure.mutation(async () => {
+      const deletedCount = await clearAllWeeklyChallenges();
+      return { success: true, count: deletedCount };
+    }),
+
+    /**
+     * Get the global Subreddit Co-Op Community Vault progress
+     */
+    getVaultStatus: publicProcedure.query(async () => {
+      return await getCommunityVaultStatus();
+    }),
   }),
   shop: t.router({
     getStatus: publicProcedure.query(async (): Promise<{
@@ -2557,19 +2693,6 @@ export const appRouter = t.router({
             message: res.error || 'Failed to set active theme',
           });
         }
-        return res;
-      }),
-    claimChronolithReward: publicProcedure
-      .input(z.object({ overallProgress: z.number().min(0).max(100) }))
-      .mutation(async ({ input }) => {
-        const username = await reddit.getCurrentUsername();
-        if (!username) {
-          throw new TRPCError({
-            code: 'UNAUTHORIZED',
-            message: 'You must be logged in',
-          });
-        }
-        const res = await checkAndGrantChronolithReward(username, input.overallProgress);
         return res;
       }),
     purchaseTrail: publicProcedure
@@ -2723,6 +2846,7 @@ export const appRouter = t.router({
         z.object({
           event: z.enum([
             'screen_view_daily',
+            'screen_view_story',
             'screen_view_campaign',
             'screen_view_slidematch',
             'screen_view_weekly',

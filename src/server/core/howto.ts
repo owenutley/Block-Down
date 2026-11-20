@@ -123,3 +123,10 @@ export async function reorderTutorialPages(pageIds: string[]): Promise<TutorialP
   await redis.set(TUTORIAL_PAGES_KEY, JSON.stringify(reordered));
   return reordered;
 }
+
+export async function clearAllTutorialPages(): Promise<number> {
+  const raw = await redis.get(TUTORIAL_PAGES_KEY);
+  const count = raw ? (JSON.parse(raw) as TutorialPage[]).length : 0;
+  await redis.set(TUTORIAL_PAGES_KEY, JSON.stringify([]));
+  return count;
+}

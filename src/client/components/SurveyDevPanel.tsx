@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { showToast } from '@devvit/web/client';
 import { trpc } from '../trpc';
 import { SurveyResultsData } from '../../shared/types';
 import { cn } from '../utils';
@@ -25,6 +26,8 @@ export const SurveyDevPanel = ({ className }: SurveyDevPanelProps) => {
   const [selectedSurveyId, setSelectedSurveyId] = useState<string | null>(null);
   const [loadingSurveys, setLoadingSurveys] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [showEraseAllConfirm, setShowEraseAllConfirm] = useState(false);
+  const [erasingAll, setErasingAll] = useState(false);
 
   const fetchSurveys = useCallback(async () => {
     try {
@@ -44,6 +47,24 @@ export const SurveyDevPanel = ({ className }: SurveyDevPanelProps) => {
   useEffect(() => {
     void fetchSurveys();
   }, [fetchSurveys]);
+
+  const handleEraseAllSurveys = async () => {
+    setErasingAll(true);
+    try {
+      const res = await trpc.dev.clearSurveys.mutate();
+      setSurveys([]);
+      setSelectedSurveyId(null);
+      setShowEraseAllConfirm(false);
+      showToast({ text: `Successfully erased all surveys (${res.count} removed)`, appearance: 'success' });
+      await fetchSurveys();
+    } catch (e) {
+      console.error('Failed to erase all surveys:', e);
+      const msg = e instanceof Error ? e.message : 'Failed to erase surveys';
+      showToast({ text: msg, appearance: 'neutral' });
+    } finally {
+      setErasingAll(false);
+    }
+  };
 
   const handleAddOption = () => {
     if (options.length >= 8) return;
@@ -469,14 +490,62 @@ export const SurveyDevPanel = ({ className }: SurveyDevPanelProps) => {
               <h3 className="text-xs font-mono font-bold text-zinc-300 uppercase">
                 All Published Surveys ({surveys.length})
               </h3>
-              <button
-                onClick={fetchSurveys}
-                disabled={loadingSurveys}
-                className="text-xs text-cyan-400 hover:text-cyan-300 cursor-pointer font-mono"
-              >
-                {loadingSurveys ? 'Loading...' : 'Refresh List'}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowEraseAllConfirm(true)}
+                  disabled={erasingAll}
+                  className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-500 text-white shadow-md flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 font-mono"
+                  title="Erase all surveys and poll data from the database"
+                >
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                  </svg>
+                  <span>Erase All</span>
+                </button>
+                <button
+                  onClick={fetchSurveys}
+                  disabled={loadingSurveys}
+                  className="text-xs text-cyan-400 hover:text-cyan-300 cursor-pointer font-mono"
+                >
+                  {loadingSurveys ? 'Loading...' : 'Refresh List'}
+                </button>
+              </div>
             </div>
+
+            {showEraseAllConfirm && (
+              <div className="p-3.5 bg-red-950/80 border border-red-500/60 rounded-2xl flex flex-col gap-2.5 font-sans">
+                <div className="flex items-start gap-2 text-red-200 text-xs font-medium">
+                  <svg className="w-4 h-4 text-red-400 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                  </svg>
+                  <div>
+                    <p className="font-bold text-red-300">Permanently erase all surveys and vote data?</p>
+                    <p className="text-red-300/80 mt-0.5 text-[11px]">
+                      This will delete all surveys, options, votes, and post mappings from Redis. This action cannot be undone.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex gap-2 justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setShowEraseAllConfirm(false)}
+                    disabled={erasingAll}
+                    className="px-2.5 py-1 rounded-lg text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleEraseAllSurveys()}
+                    disabled={erasingAll}
+                    className="px-2.5 py-1 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-500 text-white flex items-center gap-1.5 shadow-md shadow-red-950/50 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {erasingAll ? 'Erasing...' : 'Confirm Erase All'}
+                  </button>
+                </div>
+              </div>
+            )}
 
             {surveys.length === 0 ? (
               <div className="py-12 text-center text-xs text-zinc-500 font-mono">

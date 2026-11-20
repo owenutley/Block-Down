@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { DIFFICULTY_TIERS, DailyDifficultyTier, DailyTierKey, getTierMeta } from '../../shared/difficultyTiers';
 import { DailyTierInfo } from '../../shared/types';
 import { ShardIcon } from './ShardIcon';
+import { TierGlyph } from './TierGlyph';
 import { cn } from '../utils';
 
 export type DailyTierSelectorProps = {
@@ -99,6 +100,16 @@ export const DailyTierSelector = ({
                   </svg>
                 </span>
               )}
+
+              {/* Geometric Signature Glyph */}
+              <TierGlyph
+                tier={meta.tier}
+                colorHex={meta.colorHex}
+                className={cn(
+                  'w-3.5 h-3.5 mb-0.5 transition-transform duration-200 group-hover:scale-110',
+                  isSelected ? 'drop-shadow-[0_0_6px_rgba(255,255,255,0.4)]' : 'opacity-70 group-hover:opacity-100'
+                )}
+              />
 
               {/* Tier Label */}
               <span

@@ -73,9 +73,16 @@ const DEFAULT_SLIDES: TutorialPage[] = [
   {
     id: 'tut-daily-streaks',
     order: 3,
-    title: 'Daily Streaks & Community',
-    subtitle: 'Daily Routines',
-    description: 'Play the Daily Puzzle every day to build your Daily Streak. Earn +1 Light Whisp per day of your streak, up to +150 bonus Whisps each day! Share your daily score card in post comments.',
+    title: '6 Difficulty Tiers & Streaks',
+    subtitle: 'Daily Progression',
+    description: 'Every day features 6 difficulty tiers from Very Easy to Extreme! Earn between +5 to +30 Light Whisps per solve, plus up to +150 bonus Whisps from your Daily Streak. Compete on independent leaderboards for each tier!',
+  },
+  {
+    id: 'tut-story-mode',
+    order: 4,
+    title: 'Story Mode: Resonance Chronicles',
+    subtitle: 'Chamber Gateways',
+    description: 'Journey through 4 episodic chapters. Solving a chamber unseals the ancient gateway door at the top. Step up through the doorway to seamlessly enter the next chamber!',
   },
 ];
 

@@ -15,6 +15,7 @@ import {
   ensureDailyEasyPuzzle,
   getStandardPuzzleTierForDate,
   ensureDailyStandardPuzzle,
+  clearPuzzlesByDifficulty,
 } from './puzzle';
 import { Puzzle } from '../../shared/types';
 import { redis } from '@devvit/web/server';
@@ -367,16 +368,16 @@ describe('Puzzle Database Module', () => {
       expect(getStandardPuzzleTierForDate('2026-10-25')).toEqual({ tier: 6, stage: 31 });
     });
 
-    it('should generate a fresh Tier 4 puzzle on Monday with 5 blocks and persist in Redis', async () => {
+    it('should generate a fresh Tier 4 puzzle with 5 blocks and persist in Redis', async () => {
       (redis.get as any).mockResolvedValue(null);
       (redis.set as any).mockResolvedValue(undefined);
 
-      // Monday: Tier 4
-      const puzzle = await ensureDailyStandardPuzzle('2026-10-19', 140);
+      // Specify forcedTier = 4 (Hard)
+      const puzzle = await ensureDailyStandardPuzzle('2026-10-19', 140, 4);
       expect(puzzle.id).toBe('daily-2026-10-19');
-      expect(puzzle.name).toBe('Daily Puzzle #140');
+      expect(puzzle.name).toBe('Daily Puzzle #140 · Hard');
       expect(puzzle.author).toBe('Block Down (Tier 4)');
-      expect(puzzle.blocks.length).toBe(5); // Tier 4 has 5 blocks
+      expect(puzzle.blocks.length).toBe(4); // Tier 4 has 4 blocks
       expect(puzzle.difficulty).toBe('daily');
       expect(redis.set).toHaveBeenCalledWith(
         'daily_tier:2026-10-19:standard',
@@ -392,6 +393,65 @@ describe('Puzzle Database Module', () => {
       const puzzle = await ensureDailyStandardPuzzle('2026-10-19', 140, 5);
       expect(puzzle.author).toBe('Block Down (Tier 5)');
       expect(puzzle.blocks.length).toBe(5);
+    });
+  });
+
+  describe('clearPuzzlesByDifficulty', () => {
+    it('should delete all easy puzzles, stats, leaderboards, and reset index array', async () => {
+      const easyIds = ['easy-1', 'easy-2'];
+      (redis.get as any).mockImplementation((key: string) => {
+        if (key === 'puzzles:easy') {
+          return Promise.resolve(JSON.stringify(easyIds));
+        }
+        return Promise.resolve(null);
+      });
+      (redis.del as any).mockResolvedValue(1);
+      (redis.set as any).mockResolvedValue(undefined);
+
+      const deletedCount = await clearPuzzlesByDifficulty('easy');
+      expect(deletedCount).toBe(2);
+
+      // Verify deletion of puzzle, stats, leaderboard, and solution hash
+      expect(redis.del).toHaveBeenCalledWith('puzzle:easy-1');
+      expect(redis.del).toHaveBeenCalledWith('stats:easy-1');
+      expect(redis.del).toHaveBeenCalledWith('leaderboard:easy-1');
+      expect(redis.del).toHaveBeenCalledWith('solution_hash:easy-1');
+
+      expect(redis.del).toHaveBeenCalledWith('puzzle:easy-2');
+      expect(redis.del).toHaveBeenCalledWith('stats:easy-2');
+      expect(redis.del).toHaveBeenCalledWith('leaderboard:easy-2');
+      expect(redis.del).toHaveBeenCalledWith('solution_hash:easy-2');
+
+      // Verify index array was reset to empty
+      expect(redis.set).toHaveBeenCalledWith('puzzles:easy', JSON.stringify([]));
+    });
+
+    it('should delete daily puzzles, tier mappings, queues, and reset daily index', async () => {
+      const dailyIds = ['daily-2026-11-20'];
+      (redis.get as any).mockImplementation((key: string) => {
+        if (key === 'puzzles:daily') {
+          return Promise.resolve(JSON.stringify(dailyIds));
+        }
+        return Promise.resolve(null);
+      });
+      (redis.del as any).mockResolvedValue(1);
+      (redis.set as any).mockResolvedValue(undefined);
+
+      const deletedCount = await clearPuzzlesByDifficulty('daily');
+      expect(deletedCount).toBe(1);
+
+      expect(redis.del).toHaveBeenCalledWith('puzzle:daily-2026-11-20');
+      expect(redis.del).toHaveBeenCalledWith('daily:2026-11-20');
+      expect(redis.del).toHaveBeenCalledWith('daily_tier:2026-11-20:standard');
+      expect(redis.del).toHaveBeenCalledWith('daily_tier:2026-11-20:easy');
+      expect(redis.del).toHaveBeenCalledWith('daily_difficulty:2026-11-20');
+      expect(redis.del).toHaveBeenCalledWith('daily_tier_chosen:2026-11-20');
+      expect(redis.del).toHaveBeenCalledWith('daily_format_version:2026-11-20');
+
+      // Verify queue and past puzzles cleared
+      expect(redis.set).toHaveBeenCalledWith('puzzles:daily', JSON.stringify([]));
+      expect(redis.set).toHaveBeenCalledWith('upcoming:puzzles', JSON.stringify([]));
+      expect(redis.set).toHaveBeenCalledWith('past:puzzles', JSON.stringify([]));
     });
   });
 });

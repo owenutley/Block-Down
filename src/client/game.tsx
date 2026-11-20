@@ -9,31 +9,26 @@ import { GameDifficulty } from './types';
 import { setMusicTheme, startMusic, getMusicMuted } from './utils/bgm';
 import { ThemeId, DEFAULT_THEME_CONFIGS, ThemeConfig, Theme, GameCharacter } from '../shared/themes';
 import { TrailId } from '../shared/trails';
-import { Menu } from './screens/Menu';
 import { GameContainer } from './screens/GameContainer';
-import { StoryScreen } from './screens/StoryScreen';
 import { SlideMatchScreen } from './screens/SlideMatchScreen';
 import { PuzzleMakerScreen } from './screens/PuzzleMakerScreen';
 import { ShopScreen } from './screens/ShopScreen';
 import { CommunityScreen } from './screens/CommunityScreen';
 import { ProfileScreen } from './screens/ProfileScreen';
-import { WeeklyChallengeScreen } from './screens/WeeklyChallengeScreen';
-import { WeeklyWinnerModal } from './components/WeeklyWinnerModal';
-import { Puzzle, WeeklyWinnerAward } from '../shared/types';
+import { MainGameScreen } from './screens/MainGameScreen';
+import { Puzzle } from '../shared/types';
 
 export const App = () => {
   const getInitialScreen = () => {
-    if (typeof window === 'undefined') return { type: 'menu' as const };
+    if (typeof window === 'undefined') return { type: 'game' as const, difficulty: 'daily' as const };
 
     try {
       const targetScreen = localStorage.getItem('block_down_target_screen');
       if (targetScreen) {
         localStorage.removeItem('block_down_target_screen');
-        if (targetScreen === 'menu') return { type: 'menu' as const };
+        if (targetScreen === 'main-game' || targetScreen === 'main_game' || targetScreen === 'open-world') return { type: 'main-game' as const };
         if (targetScreen === 'game') return { type: 'game' as const, difficulty: 'daily' as const };
         if (targetScreen === 'slide-match' || targetScreen === 'slidematch') return { type: 'slide-match' as const };
-        if (targetScreen === 'campaign') return { type: 'campaign' as const };
-        if (targetScreen === 'weekly') return { type: 'weekly' as const };
         if (targetScreen === 'puzzle-maker' || targetScreen === 'puzzlemaker') return { type: 'puzzle-maker' as const };
         if (targetScreen === 'shop') return { type: 'shop' as const };
         if (targetScreen === 'profile') return { type: 'profile' as const };
@@ -44,25 +39,21 @@ export const App = () => {
     }
 
     const fullUrl = (window.location.href + window.location.pathname + window.location.search + window.location.hash).toLowerCase();
+    if (fullUrl.includes('main-game') || fullUrl.includes('open-world')) return { type: 'main-game' as const };
     if (fullUrl.includes('slide-match') || fullUrl.includes('slidematch')) return { type: 'slide-match' as const };
-    if (fullUrl.includes('campaign')) return { type: 'campaign' as const };
     if (fullUrl.includes('community')) return { type: 'community' as const };
-    if (fullUrl.includes('weekly')) return { type: 'weekly' as const };
     if (fullUrl.includes('puzzle-maker') || fullUrl.includes('puzzlemaker')) return { type: 'puzzle-maker' as const };
     if (fullUrl.includes('shop')) return { type: 'shop' as const };
     if (fullUrl.includes('profile')) return { type: 'profile' as const };
-    if (fullUrl.includes('game') && !fullUrl.includes('menu')) return { type: 'game' as const, difficulty: 'daily' as const };
-    return { type: 'menu' as const };
+    return { type: 'game' as const, difficulty: 'daily' as const };
   };
 
   const [currentScreen, setCurrentScreen] = useState<
-    | { type: 'menu' }
+    | { type: 'main-game' }
     | { type: 'game'; difficulty: GameDifficulty }
     | { type: 'custom-game'; puzzle: Puzzle }
-    | { type: 'campaign' }
     | { type: 'slide-match' }
     | { type: 'community' }
-    | { type: 'weekly' }
     | { type: 'puzzle-maker' }
     | { type: 'shop' }
     | { type: 'profile' }
@@ -70,7 +61,6 @@ export const App = () => {
   >(getInitialScreen);
 
   const [currency, setCurrency] = useState<number>(0);
-  const [pendingAward, setPendingAward] = useState<WeeklyWinnerAward | null>(null);
   const [activeTheme, setActiveTheme] = useState<ThemeId>('neon');
   const [purchasedThemes, setPurchasedThemes] = useState<ThemeId[]>(['neon']);
   const [themeConfigs, setThemeConfigs] = useState<Record<ThemeId, ThemeConfig>>(DEFAULT_THEME_CONFIGS);
@@ -83,6 +73,7 @@ export const App = () => {
 
   const [streak, setStreak] = useState<number>(0);
   const [_isSubGameActive, setIsSubGameActive] = useState<boolean>(false);
+  const [isMainGameMode, setIsMainGameMode] = useState<boolean>(() => currentScreen.type === 'main-game');
 
   const fetchCurrency = async () => {
     try {
@@ -119,22 +110,20 @@ export const App = () => {
     }
   };
 
-  const checkWinnerReward = async () => {
-    try {
-      const award = await trpc.weekly.checkPendingReward.query();
-      if (award) {
-        setPendingAward(award);
-      }
-    } catch (err) {
-      console.error('Failed to check pending weekly reward:', err);
-    }
-  };
-
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void fetchCurrency();
     void fetchThemeStatus();
-    void checkWinnerReward();
+
+    trpc.puzzle.getForPost
+      .query()
+      .then((postData) => {
+        if (postData?.isMainAppPost) {
+          setIsMainGameMode(true);
+          setCurrentScreen({ type: 'main-game' });
+        }
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -161,19 +150,15 @@ export const App = () => {
     };
   }, []);
 
-  const handleSelectDifficulty = (difficulty: GameDifficulty) => {
-    setCurrentScreen({ type: 'game', difficulty });
-  };
-
-  const handleReturnToMenu = () => {
+  const handleReturnToGame = () => {
     setIsSubGameActive(false);
-    setCurrentScreen({ type: 'menu' });
+    if (isMainGameMode) {
+      setCurrentScreen({ type: 'main-game' });
+    } else {
+      setCurrentScreen({ type: 'game', difficulty: 'daily' });
+    }
     void fetchCurrency();
     void fetchThemeStatus();
-  };
-
-  const handleSelectDev = () => {
-    setCurrentScreen({ type: 'dev-panel' });
   };
 
   const handlePurchaseTheme = async (themeId: ThemeId) => {
@@ -262,48 +247,22 @@ export const App = () => {
 
   return (
     <>
-      {currentScreen.type === 'menu' ? (
-        <Menu
-          onSelectDifficulty={handleSelectDifficulty}
-          onSelectWeekly={() => setCurrentScreen({ type: 'weekly' })}
-          onSelectCampaign={() => setCurrentScreen({ type: 'campaign' })}
-          onSelectSlideMatch={() => setCurrentScreen({ type: 'slide-match' })}
-          onSelectCommunity={() => setCurrentScreen({ type: 'community' })}
-          onSelectPuzzleMaker={() => setCurrentScreen({ type: 'puzzle-maker' })}
-          onSelectShop={() => setCurrentScreen({ type: 'shop' })}
-          onSelectProfile={() => setCurrentScreen({ type: 'profile' })}
-          onSelectDev={handleSelectDev}
-          activeTheme={activeTheme}
-          activeThemeStyle={activeThemeStyle}
-          themeConfig={themeConfigs[activeTheme]}
+      {currentScreen.type === 'main-game' ? (
+        <MainGameScreen
+          onOpenDevPanel={() => setCurrentScreen({ type: 'dev-panel' })}
+          onLaunchDaily={() => setCurrentScreen({ type: 'game', difficulty: 'daily' })}
         />
       ) : currentScreen.type === 'slide-match' ? (
         <SlideMatchScreen
-          onReturnToMenu={handleReturnToMenu}
+          onReturnToMenu={handleReturnToGame}
           activeTheme={activeTheme}
           activeThemeStyle={activeThemeStyle}
           themeConfig={themeConfigs[activeTheme]}
           onGameStateChange={setIsSubGameActive}
         />
-      ) : currentScreen.type === 'weekly' ? (
-        <WeeklyChallengeScreen
-          onReturnToMenu={handleReturnToMenu}
-          currency={currency}
-          onOpenPuzzleMaker={() => setCurrentScreen({ type: 'puzzle-maker' })}
-          onPlayPuzzle={async (puzzleId) => {
-            try {
-              const puzzle = await trpc.puzzle.getById.query(puzzleId);
-              if (puzzle) {
-                setCurrentScreen({ type: 'custom-game', puzzle });
-              }
-            } catch (err) {
-              console.error('Failed to load puzzle for weekly contest:', err);
-            }
-          }}
-        />
       ) : currentScreen.type === 'profile' ? (
         <ProfileScreen
-          onReturnToMenu={handleReturnToMenu}
+          onReturnToMenu={handleReturnToGame}
           activeTheme={activeTheme}
           activeThemeStyle={activeThemeStyle}
           purchasedThemes={purchasedThemes}
@@ -320,37 +279,16 @@ export const App = () => {
       ) : currentScreen.type === 'dev-panel' ? (
         <div className="relative min-h-screen">
           <button
-            onClick={handleReturnToMenu}
+            onClick={handleReturnToGame}
             className="absolute top-4 left-4 z-50 px-4 py-2 bg-black/60 border border-white/20 text-white rounded-lg font-bold text-sm transition-all hover:scale-105 active:scale-95"
           >
-            ← Back to Menu
+            ← Back to Game
           </button>
           <DevPanel themeConfigs={themeConfigs} onSaveThemeConfigs={fetchThemeStatus} themes={themes} />
         </div>
-      ) : currentScreen.type === 'campaign' ? (
-        <StoryScreen
-          onReturnToMenu={handleReturnToMenu}
-          refreshCurrency={fetchCurrency}
-          activeTheme={activeTheme}
-          activeThemeStyle={activeThemeStyle}
-          themeConfig={themeConfigs[activeTheme]}
-          activeTrail={activeTrail}
-          purchasedThemes={purchasedThemes}
-          themes={themes}
-          onEquipTheme={handleEquipTheme}
-          activeCharacter={activeCharacter}
-          purchasedCharacters={purchasedCharacters}
-          onEquipCharacter={handleEquipCharacter}
-          characters={characters}
-          purchasedTrails={purchasedTrails}
-          onEquipTrail={handleEquipTrail}
-          streak={streak}
-          currency={currency}
-          onGameStateChange={setIsSubGameActive}
-        />
       ) : currentScreen.type === 'puzzle-maker' ? (
         <PuzzleMakerScreen
-          onReturnToMenu={handleReturnToMenu}
+          onReturnToMenu={handleReturnToGame}
           activeTheme={activeTheme}
           activeThemeStyle={activeThemeStyle}
           themeConfig={themeConfigs[activeTheme]}
@@ -363,7 +301,7 @@ export const App = () => {
         />
       ) : currentScreen.type === 'shop' ? (
         <ShopScreen
-          onReturnToMenu={handleReturnToMenu}
+          onReturnToMenu={handleReturnToGame}
           activeTheme={activeTheme}
           activeThemeStyle={activeThemeStyle}
           purchasedThemes={purchasedThemes}
@@ -384,7 +322,7 @@ export const App = () => {
         />
       ) : currentScreen.type === 'community' ? (
         <CommunityScreen
-          onReturnToMenu={handleReturnToMenu}
+          onReturnToMenu={handleReturnToGame}
           onSelectPuzzle={(puzzle) => setCurrentScreen({ type: 'custom-game', puzzle })}
           onOpenPuzzleMaker={() => setCurrentScreen({ type: 'puzzle-maker' })}
           activeTheme={activeTheme}
@@ -412,11 +350,12 @@ export const App = () => {
           onEquipTrail={handleEquipTrail}
           streak={streak}
           currency={currency}
+          onOpenDevPanel={() => setCurrentScreen({ type: 'dev-panel' })}
         />
       ) : (
         <GameContainer
           difficulty={currentScreen.difficulty}
-          onReturnToMenu={handleReturnToMenu}
+          onReturnToMenu={handleReturnToGame}
           refreshCurrency={fetchCurrency}
           activeTheme={activeTheme}
           activeThemeStyle={activeThemeStyle}
@@ -433,14 +372,7 @@ export const App = () => {
           onEquipTrail={handleEquipTrail}
           streak={streak}
           currency={currency}
-        />
-      )}
-
-      {pendingAward && (
-        <WeeklyWinnerModal
-          award={pendingAward}
-          onClose={() => setPendingAward(null)}
-          onRewardClaimed={(newBal) => setCurrency(newBal)}
+          onOpenDevPanel={() => setCurrentScreen({ type: 'dev-panel' })}
         />
       )}
     </>

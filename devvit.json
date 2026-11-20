@@ -10,11 +10,8 @@
       "game": {
         "entry": "game.html"
       },
-      "menu": {
-        "entry": "menu.html"
-      },
-      "campaign": {
-        "entry": "campaign.html"
+      "main-game": {
+        "entry": "game.html"
       },
       "slide-match": {
         "entry": "slide-match.html"
@@ -24,9 +21,6 @@
       },
       "shop": {
         "entry": "shop.html"
-      },
-      "weekly": {
-        "entry": "weekly.html"
       },
       "community": {
         "entry": "community.html"
@@ -47,17 +41,10 @@
     "items": [
       {
         "label": "Create a new post",
-        "description": "block-down",
+        "description": "Post today's Daily Puzzle",
         "location": "subreddit",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/post-create"
-      },
-      {
-        "label": "Create Slide Match post",
-        "description": "Post a Slide Match Speed Runner challenge",
-        "location": "subreddit",
-        "forUserType": "moderator",
-        "endpoint": "/internal/menu/slide-match-post-create"
       }
     ]
   },
@@ -77,14 +64,6 @@
       "daily-post": {
         "endpoint": "/internal/scheduler/daily-post",
         "cron": "0 0 * * *"
-      },
-      "weekly-challenge": {
-        "endpoint": "/internal/scheduler/weekly-challenge",
-        "cron": "0 2 * * 0"
-      },
-      "slide-match-post": {
-        "endpoint": "/internal/scheduler/slide-match-post",
-        "cron": "0 14 * * 4"
       }
     }
   },

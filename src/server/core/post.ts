@@ -5,14 +5,14 @@ import {
   getDailyPuzzle,
   ensureDailyEasyPuzzle,
   ensureDailyStandardPuzzle,
-  ensureDailyTierLevelPuzzle,
   getPuzzle,
   getProperDateFromPuzzleId,
   getLeaderboard,
   KEYS,
 } from './puzzle';
 import { awardPodiumFinish, addUserCurrency } from './progress';
-import { SIX_TIER_ROLLOUT_NUMBER, DIFFICULTY_TIERS } from '../../shared/difficultyTiers';
+import { DIFFICULTY_TIERS } from '../../shared/difficultyTiers';
+import { DailyDifficultyTier } from '../../shared/types';
 
 /**
  * Calculates difficulty-scaled Light Whisps reward bonus for podium winners.
@@ -93,6 +93,22 @@ export const finalizePreviousDailyLeaderboards = async (): Promise<void> => {
               puzzleId: pId,
             });
           }
+        }
+      } else if (formatVersion === 'single_daily') {
+        let pId = await redis.get(`post_puzzle:${postId}`);
+        if (!pId) {
+          const daily = await getDailyPuzzle(pastDate);
+          pId = daily?.puzzleId;
+        }
+        const tierStr = (await redis.get(`post_tier:${postId}`)) || (await redis.get(`daily_tier_chosen:${pastDate}`));
+        const diffStr = (await redis.get(`post_difficulty:${postId}`)) || (await redis.get(`daily_difficulty:${pastDate}`)) || 'medium';
+        const tierNum = tierStr ? parseInt(tierStr, 10) : (diffStr === 'hard' ? 4 : 2);
+        if (pId) {
+          tierTargets.push({
+            label: `Daily Puzzle (${diffStr === 'hard' ? 'Hard' : 'Medium'})`,
+            tierLevel: tierNum,
+            puzzleId: pId,
+          });
         }
       } else {
         // v1_two_tier (or legacy)
@@ -243,38 +259,6 @@ const getTodayDate = (): string => {
   return date.toISOString().split('T')[0] || '';
 };
 
-export const createPost = async () => {
-  const shareImageUrl = await getOrUploadShareImageUrl();
-  const post = await reddit.submitCustomPost({
-    title: 'block-down',
-    styles: shareImageUrl ? { shareImageUrl } : undefined,
-  });
-
-  if (post?.id) {
-    await redis.set(`main_app_post:${post.id}`, 'true');
-    try {
-      await reddit.approve(post.id);
-    } catch (err) {
-      console.warn('Post approval notice:', err);
-    }
-
-    try {
-      const scoresComment = await reddit.submitComment({
-        id: post.id,
-        text: `🏆 **--SCORES & DISCUSSION--**\n\nShare your level completion scores, step orders, and feedback in reply to this comment!`,
-      });
-      if (scoresComment) {
-        await scoresComment.distinguish(true);
-        await redis.set(`post_scores_comment:${post.id}`, scoresComment.id);
-      }
-    } catch (err) {
-      console.error('Failed to submit stickied scores comment on post:', err);
-    }
-  }
-
-  return post;
-};
-
 export const createDailyPost = async (puzzleId?: string, date?: string) => {
   let targetDate = date;
 
@@ -297,14 +281,19 @@ export const createDailyPost = async (puzzleId?: string, date?: string) => {
   // Get and increment the daily puzzle counter
   const dailyPuzzleNumber = await incrementDailyPuzzleCounter();
 
+  // Randomly select Tier 2, 3, 4, or 5 for today's single daily puzzle
+  // Tier 2 & 3 -> Medium, Tier 4 & 5 -> Hard
+  const DAILY_TIER_POOL: DailyDifficultyTier[] = [2, 3, 4, 5];
+  const chosenTier = DAILY_TIER_POOL[Math.floor(Math.random() * DAILY_TIER_POOL.length)]!;
+  const difficultyLabel: 'Medium' | 'Hard' = (chosenTier === 2 || chosenTier === 3) ? 'Medium' : 'Hard';
+  const difficultyLower: 'medium' | 'hard' = (chosenTier === 2 || chosenTier === 3) ? 'medium' : 'hard';
+
   // Automatically ensure standard challenge puzzle exists (procedural generation if not found)
-  const standardPuzzle = await ensureDailyStandardPuzzle(targetDate, dailyPuzzleNumber);
+  const standardPuzzle = await ensureDailyStandardPuzzle(targetDate, dailyPuzzleNumber, chosenTier);
   await assignDailyPuzzle(standardPuzzle.id, targetDate);
 
-  const daily = await getDailyPuzzle(targetDate);
-
   const shareImageUrl = await getOrUploadShareImageUrl();
-  const title = `Daily Puzzle #${dailyPuzzleNumber}`;
+  const title = `Daily Puzzle #${dailyPuzzleNumber} · ${difficultyLabel}`;
   const post = await reddit.submitCustomPost({
     title,
     styles: shareImageUrl ? { shareImageUrl } : undefined,
@@ -312,41 +301,23 @@ export const createDailyPost = async (puzzleId?: string, date?: string) => {
 
   if (post?.id) {
     await reddit.approve(post.id);
-    if (daily && !daily.puzzleId.includes('easy')) {
-      await redis.set(`post_puzzle:${post.id}`, daily.puzzleId);
-      // Map to this brand new most recent post
-      await redis.set(`puzzle_post:${daily.puzzleId}`, post.id);
-
-      try {
-        const easyPuzzle = await ensureDailyEasyPuzzle(targetDate, dailyPuzzleNumber);
-        await redis.set(`post_puzzle_easy:${post.id}`, easyPuzzle.id);
-        await redis.set(`puzzle_post:${easyPuzzle.id}`, post.id);
-        await redis.set(`daily_tier:${targetDate}:easy`, easyPuzzle.id);
-      } catch (err) {
-        console.error('Failed to create/map easy companion puzzle for daily post:', err);
-      }
-    }
+    await redis.set(`post_puzzle:${post.id}`, standardPuzzle.id);
+    await redis.set(`puzzle_post:${standardPuzzle.id}`, post.id);
     await redis.set(`post_number:${post.id}`, dailyPuzzleNumber.toString());
     await redis.set(`date_post:${targetDate}`, post.id);
     await redis.set(`number_post:${dailyPuzzleNumber}`, post.id);
 
-    if (dailyPuzzleNumber >= SIX_TIER_ROLLOUT_NUMBER) {
-      await redis.set(`post_format_version:${post.id}`, 'v2_six_tier');
-      await redis.set(`daily_format_version:${targetDate}`, 'v2_six_tier');
-      for (const meta of DIFFICULTY_TIERS) {
-        try {
-          const tierPuz = await ensureDailyTierLevelPuzzle(targetDate, meta.tier, dailyPuzzleNumber);
-          await redis.set(`post_puzzle_tier:${post.id}:${meta.key}`, tierPuz.id);
-        } catch (err) {
-          console.error(`Failed to pre-seed tier ${meta.tier} for daily post ${post.id}:`, err);
-        }
-      }
-    }
+    await redis.set(`post_format_version:${post.id}`, 'single_daily');
+    await redis.set(`daily_format_version:${targetDate}`, 'single_daily');
+    await redis.set(`post_difficulty:${post.id}`, difficultyLower);
+    await redis.set(`post_tier:${post.id}`, String(chosenTier));
+    await redis.set(`daily_difficulty:${targetDate}`, difficultyLower);
+    await redis.set(`daily_tier_chosen:${targetDate}`, String(chosenTier));
 
     try {
       const scoresComment = await reddit.submitComment({
         id: post.id,
-        text: `🏆 **--SCORES & COMMUNITY DISCUSSION--**\n\nShare your level completion scores and step orders below!\n\n• **Feedback & Suggestions**: Let us know your thoughts on today's puzzle difficulty.\n• **Bug Reports**: Let us know what happened and what device you are using.\n\nThank you for playing Block-Down!`,
+        text: `🏆 **--SCORES & COMMUNITY DISCUSSION--**\n\n**Daily Puzzle #${dailyPuzzleNumber} · ${difficultyLabel}** (Target: Par ${standardPuzzle.par || 0} Pushes)\n\nShare your level completion scores, step orders, and feedback below!\n\n• **Difficulty**: ${difficultyLabel}\n• **Bug Reports**: Let us know what happened and what device you are using.\n\nThank you for playing Block-Down!`,
       });
       if (scoresComment) {
         await scoresComment.distinguish(true);
@@ -362,6 +333,8 @@ export const createDailyPost = async (puzzleId?: string, date?: string) => {
 
   return post;
 };
+
+export const createPost = createDailyPost;
 
 /**
  * Create a custom user puzzle post on Reddit immediately
@@ -637,4 +610,46 @@ export const createSlideMatchPost = async (stageId?: string) => {
 
   return post;
 };
+
+/**
+ * Creates the Main Game Screen (Open World Void) post on Reddit
+ */
+export const createMainGamePost = async (customTitle?: string) => {
+  const shareImageUrl = await getOrUploadShareImageUrl();
+  const title = customTitle?.trim() || 'Block Down';
+  const post = await reddit.submitCustomPost({
+    title,
+    styles: shareImageUrl ? { shareImageUrl } : undefined,
+  });
+
+  if (post?.id) {
+    const rawPostId = post.id.replace(/^t3_/, '');
+    await redis.set(`main_game_post:${post.id}`, 'true');
+    await redis.set(`main_game_post:t3_${rawPostId}`, 'true');
+    await redis.set(`main_game_post:${rawPostId}`, 'true');
+    await redis.set('active_main_game_post_id', post.id);
+    await redis.set(`post_format_version:${post.id}`, 'main_game');
+
+    try {
+      await reddit.approve(post.id);
+    } catch (err) {
+      console.warn('Post approval notice:', err);
+    }
+
+    try {
+      const comment = await reddit.submitComment({
+        id: post.id,
+        text: `🌌 **WELCOME TO BLOCK DOWN**\n\nStep into the void. Explore the open expanse and uncover the mysteries within.\n\nDrop your thoughts and feedback below!`,
+      });
+      if (comment) {
+        await comment.distinguish(true);
+      }
+    } catch (err) {
+      console.error('Failed to submit comment on main game post:', err);
+    }
+  }
+
+  return post;
+};
+
 

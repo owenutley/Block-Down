@@ -5,6 +5,7 @@ import {
   getSurveyResults,
   submitSurveyVote,
   listAllSurveys,
+  clearAllSurveys,
 } from './survey';
 
 test('creates a survey post with valid options and retrieves it', async () => {
@@ -115,4 +116,21 @@ test('lists all historical surveys', async () => {
   const listAfter = await listAllSurveys();
   expect(listAfter.length).toBe(initialCount + 1);
   expect(listAfter[0]?.survey.title).toBe('List Survey Test');
+});
+
+test('clears all surveys and associated data', async () => {
+  await createSurveyPost({
+    title: 'Survey to Clear',
+    options: [
+      { id: 'c1', text: 'Opt 1' },
+      { id: 'c2', text: 'Opt 2' },
+    ],
+    allowMultiple: false,
+  });
+
+  const deletedCount = await clearAllSurveys();
+  expect(deletedCount).toBeGreaterThanOrEqual(1);
+
+  const listAfterClear = await listAllSurveys();
+  expect(listAfterClear).toEqual([]);
 });

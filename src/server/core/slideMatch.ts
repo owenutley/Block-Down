@@ -274,6 +274,31 @@ export const deleteSlideMatchPuzzle = async (id: string): Promise<boolean> => {
   return true;
 };
 
+/**
+ * Permanently delete all Slide Match puzzles and reset difficulty indices
+ */
+export const clearAllSlideMatchPuzzles = async (difficulty?: SlideMatchDifficulty): Promise<number> => {
+  const diffs: SlideMatchDifficulty[] = difficulty ? [difficulty] : ['easy', 'medium', 'hard'];
+  let totalDeleted = 0;
+
+  for (const diff of diffs) {
+    const diffKey = KEYS.DIFFICULTY_INDEX(diff);
+    const ids = await getArray(diffKey);
+    for (const id of ids) {
+      await redis.del(KEYS.PUZZLE(id));
+      totalDeleted++;
+    }
+    await setArray(diffKey, []);
+  }
+
+  if (!difficulty) {
+    await redis.del(KEYS.NEXT_SCHEDULED_STAGE);
+    await redis.del(KEYS.INITIALIZED);
+  }
+
+  return totalDeleted;
+};
+
 export const reorderSlideMatchPuzzles = async (
   difficulty: SlideMatchDifficulty,
   orderedIds: string[]

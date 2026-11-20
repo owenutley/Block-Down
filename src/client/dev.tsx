@@ -931,6 +931,9 @@ const PostMappingPanel = ({
   handleSavePostMapping,
   syncingPosts,
   handleSyncPosts,
+  mainGamePostStatus,
+  postingMainGame,
+  handlePostMainGameScreen,
 }: {
   allPuzzles: Puzzle[];
   selectedDailyPostPuzzleId: string;
@@ -952,11 +955,67 @@ const PostMappingPanel = ({
   handleSavePostMapping: () => Promise<void>;
   syncingPosts: boolean;
   handleSyncPosts: () => Promise<void>;
+  mainGamePostStatus?: { activePostId: string | null; postUrl: string | null };
+  postingMainGame?: boolean;
+  handlePostMainGameScreen?: () => Promise<void>;
 }) => {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start w-full text-left font-sans">
       {/* Daily Post Publisher */}
       <div className="lg:col-span-5 space-y-6">
+        {/* Main Game Screen (Open World) Action Card */}
+        <div className="bg-gray-800 rounded-2xl p-6 border border-cyan-500/30 shadow-xl space-y-3">
+          <div className="flex items-center justify-between">
+            <h4 className="text-lg font-bold text-white flex items-center gap-2">
+              <span>🌌</span>
+              <span>Main Game Screen</span>
+            </h4>
+            {mainGamePostStatus?.activePostId ? (
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-400/30">
+                ACTIVE
+              </span>
+            ) : (
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-zinc-700/50 text-zinc-400 border border-white/10">
+                NOT POSTED
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-gray-400 leading-relaxed">
+            Publish the 15x15 Open World Void splash post to the subreddit. Players explore the pitch-black void with the floating white &amp; grey whisp.
+          </p>
+
+          {mainGamePostStatus?.activePostId && (
+            <div className="bg-black/50 border border-white/10 rounded-xl p-3 text-xs font-mono space-y-1">
+              <div className="text-gray-400">
+                Post ID: <span className="text-cyan-300">{mainGamePostStatus.activePostId}</span>
+              </div>
+              {mainGamePostStatus.postUrl && (
+                <div>
+                  <a
+                    href={mainGamePostStatus.postUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-cyan-400 underline hover:text-cyan-300 text-[11px]"
+                  >
+                    View Post on Reddit &rarr;
+                  </a>
+                </div>
+              )}
+            </div>
+          )}
+
+          {handlePostMainGameScreen && (
+            <button
+              type="button"
+              onClick={handlePostMainGameScreen}
+              disabled={postingMainGame}
+              className="w-full bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 disabled:bg-gray-700 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-xl text-sm transition-all shadow-[0_0_15px_rgba(6,182,212,0.3)] active:scale-95 cursor-pointer flex items-center justify-center gap-2"
+            >
+              <span>{postingMainGame ? 'Publishing...' : '🚀 Post Main Game Screen'}</span>
+            </button>
+          )}
+        </div>
+
         <div className="bg-gray-800 rounded-2xl p-6 border border-gray-700 shadow-xl">
           <h3 className="text-xl font-black text-white mb-2">Publish Daily Post</h3>
           <p className="text-xs text-gray-400 mb-4 leading-relaxed">
@@ -1599,6 +1658,8 @@ const HowToManagerPanel = () => {
   const [pages, setPages] = useState<TutorialPage[]>([]);
   const [loading, setLoading] = useState(true);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [showEraseAllConfirm, setShowEraseAllConfirm] = useState(false);
+  const [erasingAll, setErasingAll] = useState(false);
 
   // Form states
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -1645,6 +1706,23 @@ const HowToManagerPanel = () => {
   useEffect(() => {
     void fetchPages();
   }, []);
+
+  const handleEraseAllPages = async () => {
+    setErasingAll(true);
+    try {
+      const res = await trpc.dev.clearTutorialPages.mutate();
+      setPages([]);
+      resetForm();
+      setShowEraseAllConfirm(false);
+      showToast({ text: `Successfully erased all tutorial pages (${res.count} removed)`, appearance: 'success' });
+    } catch (e) {
+      console.error('Failed to erase all tutorial pages:', e);
+      const msg = e instanceof Error ? e.message : 'Failed to erase tutorial pages';
+      showToast({ text: msg, appearance: 'neutral' });
+    } finally {
+      setErasingAll(false);
+    }
+  };
 
   const resetForm = () => {
     setEditingId(null);
@@ -2249,13 +2327,61 @@ const HowToManagerPanel = () => {
               <h3 className="text-xl font-black text-white">Tutorial Pages ({pages.length})</h3>
               <p className="text-xs text-gray-400">Order of slides shown in How to Play guide</p>
             </div>
-            <button
-              onClick={resetForm}
-              className="bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs px-3 py-1.5 rounded-xl transition-all cursor-pointer shadow"
-            >
-              + New Page
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowEraseAllConfirm(true)}
+                disabled={erasingAll}
+                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-500 text-white shadow-md flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                title="Erase all tutorial pages from the database"
+              >
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
+                <span>Erase All</span>
+              </button>
+              <button
+                onClick={resetForm}
+                className="bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs px-3 py-1.5 rounded-xl transition-all cursor-pointer shadow"
+              >
+                + New Page
+              </button>
+            </div>
           </div>
+
+          {showEraseAllConfirm && (
+            <div className="p-4 bg-red-950/80 border border-red-500/60 rounded-xl flex flex-col gap-3">
+              <div className="flex items-start gap-2.5 text-red-200 text-xs font-medium">
+                <svg className="w-5 h-5 text-red-400 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                </svg>
+                <div>
+                  <p className="font-bold text-red-300">Permanently erase all tutorial pages?</p>
+                  <p className="text-red-300/80 mt-0.5">
+                    This will delete all tutorial pages from Redis. This action cannot be undone.
+                  </p>
+                </div>
+              </div>
+              <div className="flex gap-2 justify-end">
+                <button
+                  type="button"
+                  onClick={() => setShowEraseAllConfirm(false)}
+                  disabled={erasingAll}
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-700 hover:bg-gray-600 text-gray-200 transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleEraseAllPages()}
+                  disabled={erasingAll}
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-500 text-white flex items-center gap-1.5 shadow-md shadow-red-950/50 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {erasingAll ? 'Erasing...' : 'Confirm Erase All'}
+                </button>
+              </div>
+            </div>
+          )}
 
           {loading ? (
             <div className="text-center text-gray-400 py-12 animate-pulse font-mono text-sm">
@@ -2671,6 +2797,8 @@ const WeeklyChallengeAdminPanel = () => {
   const [data, setData] = useState<WeeklyChallengeData | null>(null);
   const [loading, setLoading] = useState(true);
   const [finalizing, setFinalizing] = useState(false);
+  const [showEraseAllConfirm, setShowEraseAllConfirm] = useState(false);
+  const [erasingAll, setErasingAll] = useState(false);
 
   const fetchContest = async () => {
     try {
@@ -2730,6 +2858,22 @@ const WeeklyChallengeAdminPanel = () => {
     }
   };
 
+  const handleEraseWeeklyChallenges = async () => {
+    setErasingAll(true);
+    try {
+      const res = await trpc.dev.clearWeeklyChallenges.mutate();
+      setShowEraseAllConfirm(false);
+      showToast({ text: `Successfully erased weekly challenge data (${res.count} items cleared)`, appearance: 'success' });
+      await fetchContest();
+    } catch (err) {
+      console.error('Failed to erase weekly challenge data:', err);
+      const msg = err instanceof Error ? err.message : 'Failed to erase weekly challenge data';
+      showToast({ text: msg, appearance: 'neutral' });
+    } finally {
+      setErasingAll(false);
+    }
+  };
+
   return (
     <div className="bg-gray-800/90 rounded-2xl p-6 border border-gray-700 shadow-xl space-y-6 text-left font-sans">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-700 pb-4">
@@ -2748,6 +2892,18 @@ const WeeklyChallengeAdminPanel = () => {
 
         <div className="flex items-center gap-2">
           <button
+            type="button"
+            onClick={() => setShowEraseAllConfirm(true)}
+            disabled={erasingAll}
+            className="px-3 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs uppercase flex items-center gap-1.5 shadow-md transition-all cursor-pointer disabled:opacity-50"
+            title="Erase all weekly challenge contests and pools from the database"
+          >
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+            </svg>
+            <span>Erase All</span>
+          </button>
+          <button
             onClick={() => void fetchContest()}
             disabled={loading}
             className="px-4 py-2 rounded-xl bg-gray-700 hover:bg-gray-600 text-gray-200 font-bold text-xs uppercase transition-all cursor-pointer disabled:opacity-50"
@@ -2763,6 +2919,40 @@ const WeeklyChallengeAdminPanel = () => {
           </button>
         </div>
       </div>
+
+      {showEraseAllConfirm && (
+        <div className="p-4 bg-red-950/80 border border-red-500/60 rounded-xl flex flex-col gap-3">
+          <div className="flex items-start gap-2.5 text-red-200 text-xs font-medium">
+            <svg className="w-5 h-5 text-red-400 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+            </svg>
+            <div>
+              <p className="font-bold text-red-300">Permanently erase all weekly challenge data?</p>
+              <p className="text-red-300/80 mt-0.5">
+                This will delete all weekly contest pools, archives, and contest player stats from Redis. This action cannot be undone.
+              </p>
+            </div>
+          </div>
+          <div className="flex gap-2 justify-end">
+            <button
+              type="button"
+              onClick={() => setShowEraseAllConfirm(false)}
+              disabled={erasingAll}
+              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-700 hover:bg-gray-600 text-gray-200 transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleEraseWeeklyChallenges()}
+              disabled={erasingAll}
+              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-500 text-white flex items-center gap-1.5 shadow-md shadow-red-950/50 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {erasingAll ? 'Erasing...' : 'Confirm Erase All'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {loading ? (
         <div className="py-12 text-center text-gray-400 font-mono animate-pulse">
@@ -2870,8 +3060,12 @@ export function DevPanel(_props?: {
   const [allPuzzles, setAllPuzzles] = useState<Puzzle[]>([]);
   const [selectedDailyPostPuzzleId, setSelectedDailyPostPuzzleId] = useState('');
   const [creatingDailyPost, setCreatingDailyPost] = useState(false);
+  const [mainGamePostStatus, setMainGamePostStatus] = useState<{ activePostId: string | null; postUrl: string | null }>({ activePostId: null, postUrl: null });
+  const [postingMainGame, setPostingMainGame] = useState(false);
   const [loadingPuzzles, setLoadingPuzzles] = useState(false);
   const [selectedPuzzleId, setSelectedPuzzleId] = useState<string | null>(null);
+  const [showEraseAllConfirm, setShowEraseAllConfirm] = useState(false);
+  const [erasingAll, setErasingAll] = useState(false);
 
   // Form states
   const [puzzleName, setPuzzleName] = useState('');
@@ -3093,6 +3287,7 @@ export function DevPanel(_props?: {
       if (todayStr) {
         void loadPostMapping(todayStr);
       }
+      void fetchMainGameStatus();
     }
   }, [isDeveloper]);
 
@@ -3134,8 +3329,36 @@ export function DevPanel(_props?: {
     }
   };
 
+  const fetchMainGameStatus = async () => {
+    try {
+      const res = await trpc.dev.getMainGamePostStatus.query();
+      setMainGamePostStatus(res);
+    } catch (err) {
+      console.warn('Failed to fetch main game post status:', err);
+    }
+  };
+
+  const handlePostMainGameScreen = async () => {
+    setPostingMainGame(true);
+    try {
+      const res = await trpc.dev.postMainGameScreen.mutate({});
+      if (res.success && res.id) {
+        setMainGamePostStatus({ activePostId: res.id, postUrl: res.url });
+        showToast({ text: 'Main Game Screen post published!', appearance: 'success' });
+      } else {
+        showToast({ text: 'Post creation failed', appearance: 'neutral' });
+      }
+    } catch (err) {
+      console.error('Failed to post main game screen:', err);
+      showToast({ text: 'Failed to post main game screen', appearance: 'neutral' });
+    } finally {
+      setPostingMainGame(false);
+    }
+  };
+
   // Fetch puzzles when puzzle difficulty tab changes
   useEffect(() => {
+    setShowEraseAllConfirm(false);
     if (isDeveloper) {
       if (activeTab === 'daily' || activeTab === 'easy' || activeTab === 'medium' || activeTab === 'hard') {
         void loadPuzzles();
@@ -3503,6 +3726,25 @@ export function DevPanel(_props?: {
       await loadPuzzles();
     } catch (error) {
       showToast({ text: 'Failed to delete puzzle', appearance: 'neutral' });
+    }
+  };
+
+  const handleEraseAllDifficultyPuzzles = async () => {
+    if (activeTab !== 'daily' && activeTab !== 'easy' && activeTab !== 'medium' && activeTab !== 'hard') return;
+    setErasingAll(true);
+    try {
+      const res = await trpc.dev.clearDifficultyPuzzles.mutate({ difficulty: activeTab });
+      setPuzzles([]);
+      setSelectedPuzzleId(null);
+      setShowEraseAllConfirm(false);
+      showToast({ text: `Successfully erased all ${activeTab} puzzles (${res.count} removed)`, appearance: 'success' });
+      await loadAllPuzzles();
+    } catch (error) {
+      console.error(`Failed to erase all ${activeTab} puzzles:`, error);
+      const msg = error instanceof Error ? error.message : `Failed to erase ${activeTab} puzzles`;
+      showToast({ text: msg, appearance: 'neutral' });
+    } finally {
+      setErasingAll(false);
     }
   };
 
@@ -4236,6 +4478,9 @@ export function DevPanel(_props?: {
             handleSavePostMapping={handleSavePostMapping}
             syncingPosts={syncingPosts}
             handleSyncPosts={handleSyncPosts}
+            mainGamePostStatus={mainGamePostStatus}
+            postingMainGame={postingMainGame}
+            handlePostMainGameScreen={handlePostMainGameScreen}
           />
         ) : activeTab === 'skins' ? (
           <SkinsManagerPanel
@@ -4889,14 +5134,62 @@ export function DevPanel(_props?: {
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 min-h-[500px]">
                 {/* Left Part: Puzzle List / Accordion */}
                 <div className="lg:col-span-7 bg-gray-800 rounded-2xl p-6 border border-gray-700 shadow-xl flex flex-col h-fit text-left">
-                  <div className="flex justify-between items-center mb-6">
+                  <div className="flex justify-between items-center mb-4">
                     <h2 className="text-2xl font-bold capitalize">
                       {activeTab} Puzzles
                     </h2>
-                    <span className="bg-gray-700 text-gray-300 px-3 py-1 rounded-full text-xs font-bold font-mono">
-                      {puzzles.length} Total
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="bg-gray-700 text-gray-300 px-3 py-1 rounded-full text-xs font-bold font-mono">
+                        {puzzles.length} Total
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowEraseAllConfirm(true)}
+                        disabled={erasingAll}
+                        className="px-3 py-1.5 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-500 text-white shadow-md flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                        title={`Erase all ${activeTab} puzzles from the database`}
+                      >
+                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                        </svg>
+                        <span>Erase All</span>
+                      </button>
+                    </div>
                   </div>
+
+                  {showEraseAllConfirm && (
+                    <div className="mb-6 p-4 bg-red-950/80 border border-red-500/60 rounded-xl flex flex-col gap-3">
+                      <div className="flex items-start gap-2.5 text-red-200 text-xs font-medium">
+                        <svg className="w-5 h-5 text-red-400 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                        </svg>
+                        <div>
+                          <p className="font-bold text-red-300">Permanently erase all {activeTab} puzzles?</p>
+                          <p className="text-red-300/80 mt-0.5">
+                            This will delete all {activeTab} puzzle records, stats, leaderboards, and related database keys. This action cannot be undone.
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex gap-2 justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setShowEraseAllConfirm(false)}
+                          disabled={erasingAll}
+                          className="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-700 hover:bg-gray-600 text-gray-200 transition-colors cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleEraseAllDifficultyPuzzles()}
+                          disabled={erasingAll}
+                          className="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-500 text-white flex items-center gap-1.5 shadow-md shadow-red-950/50 transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          {erasingAll ? 'Erasing...' : 'Confirm Erase All'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {loadingPuzzles ? (
                     <div className="text-gray-400 text-center py-12 animate-pulse font-mono text-sm">

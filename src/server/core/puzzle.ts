@@ -24,6 +24,8 @@ export const KEYS = {
   PAST_PUZZLES: 'past:puzzles',
   // Puzzle statistics
   PUZZLE_STATS: (id: string) => `stats:${id}`,
+  // Puzzle leaderboard
+  PUZZLE_LEADERBOARD: (id: string) => `leaderboard:${id}`,
   // Active puzzle by type (splash, tutorial)
   ACTIVE_PUZZLE: (type: string) => `active:${type}`,
   // Community player-made puzzles index
@@ -431,27 +433,35 @@ export const ensureDailyStandardPuzzle = async (
     return existingPuzzle;
   }
 
-  const { tier, stage } = forcedTier !== undefined
-    ? {
-      tier: Math.max(0, Math.min(6, forcedTier)),
-      stage: 1 + Math.max(0, Math.min(6, forcedTier)) * 5,
-    }
-    : getStandardPuzzleTierForDate(date);
+  // Roll randomly between Tier 2, 3, 4, 5 if forcedTier is not specified
+  const CANDIDATES: DailyDifficultyTier[] = [2, 3, 4, 5];
+  const tier: DailyDifficultyTier = forcedTier !== undefined && forcedTier >= 1 && forcedTier <= 6
+    ? (forcedTier as DailyDifficultyTier)
+    : CANDIDATES[Math.floor(Math.random() * CANDIDATES.length)]!;
 
-  // Generate a fresh challenge puzzle (Tier 4, 5, or 6) with fail-safe fallback chain
+  const meta = getTierMeta(tier);
+  const stage = meta.generatorStage;
+  const displayDifficulty = (tier === 2 || tier === 3) ? 'Medium' : 'Hard';
+  const difficultyLower = (tier === 2 || tier === 3) ? 'medium' : 'hard';
+
+  await redis.set(`daily_difficulty:${date}`, difficultyLower);
+  await redis.set(`daily_tier_chosen:${date}`, String(tier));
+  await redis.set(`daily_format_version:${date}`, 'single_daily');
+
+  // Generate a fresh challenge puzzle (Tier 2, 3, 4, or 5) with fail-safe fallback chain
   let generated: GeneratedPuzzle;
   try {
     generated = generateBacktrackingLevel(stage, 9);
   } catch (err) {
-    console.warn(`Initial generation failed for Standard stage ${stage}, stepping down:`, err);
+    console.warn(`Initial generation failed for stage ${stage} (Tier ${tier}), stepping down:`, err);
     try {
-      generated = generateBacktrackingLevel(21, 9); // Tier 4 fallback
+      generated = generateBacktrackingLevel(11, 9); // Tier 3 fallback
     } catch (err2) {
-      console.warn('Fallback generation failed, trying Tier 3 stage 16:', err2);
+      console.warn('Fallback generation failed, trying Tier 2 stage 6:', err2);
       try {
-        generated = generateBacktrackingLevel(16, 9); // Tier 3 fallback
+        generated = generateBacktrackingLevel(6, 9); // Tier 2 fallback
       } catch (err3) {
-        console.error('All procedural generation attempts failed for standard daily, using static safe fallback:', err3);
+        console.error('All procedural generation attempts failed for daily, using static safe fallback:', err3);
         generated = {
           width: 9,
           height: 9,
@@ -487,7 +497,7 @@ export const ensureDailyStandardPuzzle = async (
     }
   }
 
-  const name = dailyNumber ? `Daily Puzzle #${dailyNumber}` : `Daily Puzzle (${date})`;
+  const name = dailyNumber ? `Daily Puzzle #${dailyNumber} · ${displayDifficulty}` : `Daily Puzzle (${date}) · ${displayDifficulty}`;
   const standardPuzzle: Puzzle = {
     id: standardId,
     name,
@@ -501,7 +511,8 @@ export const ensureDailyStandardPuzzle = async (
     portals: generated.portals,
     createdAt: Date.now(),
     par: generated.par,
-    playerMoves: generated.solutionMoves,
+    playerMoves: generated.solutionMoves.slice(0, 3),
+    solutionMoves: generated.solutionMoves,
     splashMovesCount: Math.min(3, generated.solutionMoves.length),
     author: `Block Down (Tier ${tier})`,
   };
@@ -1227,6 +1238,40 @@ export const deletePuzzle = async (id: string): Promise<void> => {
       await setArray(difficultyKey, filtered);
     }
   }
+};
+
+/**
+ * Permanently delete all puzzles of a given difficulty from the database
+ */
+export const clearPuzzlesByDifficulty = async (difficulty: PuzzleDifficulty): Promise<number> => {
+  const ids = await getArray(KEYS.PUZZLES_BY_DIFFICULTY(difficulty));
+  for (const id of ids) {
+    await redis.del(KEYS.PUZZLE(id));
+    await redis.del(KEYS.PUZZLE_STATS(id));
+    await redis.del(KEYS.PUZZLE_LEADERBOARD(id));
+    await redis.del(`solution_hash:${id}`);
+    if (difficulty === 'daily') {
+      const date = getProperDateFromPuzzleId(id);
+      if (date) {
+        await redis.del(KEYS.DAILY_PUZZLE(date));
+        await redis.del(KEYS.DAILY_TIER_PUZZLE(date, 'standard'));
+        await redis.del(KEYS.DAILY_TIER_PUZZLE(date, 'easy'));
+        await redis.del(`daily_difficulty:${date}`);
+        await redis.del(`daily_tier_chosen:${date}`);
+        await redis.del(`daily_format_version:${date}`);
+      }
+    }
+  }
+
+  // Clear the difficulty index array
+  await setArray(KEYS.PUZZLES_BY_DIFFICULTY(difficulty), []);
+
+  if (difficulty === 'daily') {
+    await setArray(KEYS.UPCOMING_PUZZLES, []);
+    await setArray(KEYS.PAST_PUZZLES, []);
+  }
+
+  return ids.length;
 };
 
 export const DEFAULT_FALLBACK_PUZZLE: Puzzle = {

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, type TouchEvent } from 'react';
 import { LevelConfig, GameDifficulty, Position, BlockData } from '../types';
-import { playBlockPushSound, playPortalSound, playThudSound, playMatchSound, playUnmatchSound, playWinMelody, playUndoSound } from '../utils/audio';
+import { playBlockPushSound, playSlideSound, playPortalSound, playThudSound, playMatchSound, playUnmatchSound, playWinMelody, playUndoSound } from '../utils/audio';
 import { startMusic, setMusicTheme, duckMusic, getMusicMuted } from '../utils/bgm';
 import { calculateParPushes, calculateStars, getNextPosWithPortalsDetails, dirToVector, formatBlockPushEmojis } from '../utils/puzzle';
 import { showToast, canRunAsUser } from '@devvit/web/client';
@@ -39,6 +39,7 @@ export const GameBoard = ({
   levelConfig,
   difficulty,
   onReturnToMenu,
+  onOpenDevPanel,
   onWin,
   hasNextLevel,
   onNextLevel,
@@ -80,7 +81,8 @@ export const GameBoard = ({
   levelConfig: LevelConfig;
   difficulty?: GameDifficulty;
   isCampaign?: boolean | undefined;
-  onReturnToMenu: () => void;
+  onReturnToMenu?: (() => void) | undefined;
+  onOpenDevPanel?: (() => void) | undefined;
   onWin?: (() => void) | undefined;
   hasNextLevel?: boolean | undefined;
   onNextLevel?: (() => void) | undefined;
@@ -617,7 +619,14 @@ export const GameBoard = ({
                   setPushCount(prev => prev + 1);
                   setLastAction('teleport');
 
-                  playBlockPushSound();
+                  const totalSlideDistance = (trajectory.steps || []).reduce((acc, step) => {
+        return acc + Math.abs(step.from.x - step.to.x) + Math.abs(step.from.y - step.to.y);
+      }, 0);
+
+      playBlockPushSound();
+      if (totalSlideDistance > 0) {
+        playSlideSound(totalSlideDistance);
+      }
 
                   const runMultiPortalAnimation = async () => {
                     setIsAnimating(true);
@@ -744,7 +753,14 @@ export const GameBoard = ({
       setPushCount(prev => prev + 1);
       setLastAction('push');
 
+      const totalSlideDistance = (trajectory.steps || []).reduce((acc, step) => {
+        return acc + Math.abs(step.from.x - step.to.x) + Math.abs(step.from.y - step.to.y);
+      }, 0);
+
       playBlockPushSound();
+      if (totalSlideDistance > 0) {
+        playSlideSound(totalSlideDistance);
+      }
 
       const runMultiPortalAnimation = async () => {
         setIsAnimating(true);
@@ -1445,12 +1461,14 @@ export const GameBoard = ({
                   Continue to Next Level
                 </button>
               )}
-              <button
-                onClick={onReturnToMenu}
-                className="rounded-xl theme-btn py-2 sm:py-2.5 text-xs sm:text-sm font-bold cursor-pointer transition-all hover:scale-[1.01] active:scale-[0.99]"
-              >
-                Return to {difficulty ? 'Menu' : 'Campaign'}
-              </button>
+              {difficulty !== 'daily' && onReturnToMenu && (
+                <button
+                  onClick={onReturnToMenu}
+                  className="rounded-xl theme-btn py-2 sm:py-2.5 text-xs sm:text-sm font-bold cursor-pointer transition-all hover:scale-[1.01] active:scale-[0.99]"
+                >
+                  Back
+                </button>
+              )}
               {!isSubscribed && (
                 <button
                   onClick={handleSubscribeSubreddit}
@@ -1473,17 +1491,28 @@ export const GameBoard = ({
           <div className="flex flex-col gap-1.5 sm:gap-2 mb-1.5 sm:mb-2.5 w-full max-w-4xl mx-auto">
             {/* Tier 1: Global Nav & Balances */}
             <div className="flex items-center justify-between gap-1.5 sm:gap-2 w-full">
-              {/* Left: Menu button & Difficulty Badge */}
+              {/* Left: Nav button, Dev button & Difficulty Badge */}
               <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                <button
-                  onClick={onReturnToMenu}
-                  className="rounded-xl px-2.5 sm:px-3 py-1 text-xs font-bold bg-zinc-900/80 border border-white/10 hover:border-cyan-400/50 text-white backdrop-blur-md shadow-sm transition-all hover:scale-105 active:scale-95 flex items-center gap-1 cursor-pointer shrink-0"
-                >
-                  <svg className="w-3.5 h-3.5 text-zinc-300 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-                  </svg>
-                  <span>Menu</span>
-                </button>
+                {difficulty !== 'daily' && onReturnToMenu && (
+                  <button
+                    onClick={onReturnToMenu}
+                    className="rounded-xl px-2.5 sm:px-3 py-1 text-xs font-bold bg-zinc-900/80 border border-white/10 hover:border-cyan-400/50 text-white backdrop-blur-md shadow-sm transition-all hover:scale-105 active:scale-95 flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <svg className="w-3.5 h-3.5 text-zinc-300 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+                    </svg>
+                    <span>Back</span>
+                  </button>
+                )}
+                {isModerator && onOpenDevPanel && (
+                  <button
+                    onClick={onOpenDevPanel}
+                    className="rounded-xl px-2.5 py-1 text-xs font-mono font-bold bg-amber-500/20 border border-amber-500/40 hover:bg-amber-500/30 text-amber-300 shadow-sm transition-all hover:scale-105 active:scale-95 flex items-center gap-1 cursor-pointer shrink-0"
+                    title="Open Developer & Moderator Panel"
+                  >
+                    <span>[Dev]</span>
+                  </button>
+                )}
                 {difficulty !== 'daily' && (
                   <DifficultyBadge
                     tier={difficulty || 1}

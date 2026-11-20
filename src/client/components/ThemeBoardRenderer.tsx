@@ -3182,6 +3182,7 @@ export const ThemeBoardRenderer = memo(({
   showCoordinates = true,
   isStoryMode = false,
   isDoorUnlocked = false,
+  trajectoryGuide,
 }: {
   gridSize: number;
   walls: Position[];
@@ -3206,6 +3207,7 @@ export const ThemeBoardRenderer = memo(({
   showCoordinates?: boolean;
   isStoryMode?: boolean;
   isDoorUnlocked?: boolean;
+  trajectoryGuide?: { from: Position; to: Position; color: string } | null;
 }) => {
   const trailsEnabled = shouldShowTrails(showTrails);
 
@@ -3467,11 +3469,10 @@ export const ThemeBoardRenderer = memo(({
               title={isDoorUnlocked ? 'Step onto (E, 8) and press Up to enter gateway' : 'Locked gateway'}
             >
               <div
-                className={`w-full h-full rounded-t-xl border-t-2 border-x-2 flex flex-col items-center justify-center transition-all duration-500 ${
-                  isDoorUnlocked
-                    ? 'bg-cyan-500/30 border-cyan-400 shadow-[0_0_18px_rgba(6,182,212,0.9)] animate-pulse'
-                    : 'bg-zinc-900/90 border-red-500/50 shadow-[0_0_8px_rgba(239,68,68,0.4)]'
-                }`}
+                className={`w-full h-full rounded-t-xl border-t-2 border-x-2 flex flex-col items-center justify-center transition-all duration-500 ${isDoorUnlocked
+                  ? 'bg-cyan-500/30 border-cyan-400 shadow-[0_0_18px_rgba(6,182,212,0.9)] animate-pulse'
+                  : 'bg-zinc-900/90 border-red-500/50 shadow-[0_0_8px_rgba(239,68,68,0.4)]'
+                  }`}
               >
                 {isDoorUnlocked ? (
                   <div className="flex flex-col items-center justify-center text-cyan-300">
@@ -3718,6 +3719,42 @@ export const ThemeBoardRenderer = memo(({
                   </svg>
                 </div>
               ))}
+              {/* Visual Trajectory Guide for Splash Preview */}
+              {trajectoryGuide && (
+                <svg
+                  className="absolute inset-0 w-full h-full pointer-events-none z-15 overflow-visible"
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                  }}
+                >
+                  <defs>
+                    <marker
+                      id="traj-arrow"
+                      viewBox="0 0 10 10"
+                      refX="5"
+                      refY="5"
+                      markerWidth="4"
+                      markerHeight="4"
+                      orient="auto-start-reverse"
+                    >
+                      <path d="M 0 1 L 10 5 L 0 9 z" fill={trajectoryGuide.color || '#38bdf8'} />
+                    </marker>
+                  </defs>
+                  <line
+                    x1={`calc(${trajectoryGuide.from.x} * (var(--cell-size) + 1px) + var(--cell-size) * 0.5)`}
+                    y1={`calc(${trajectoryGuide.from.y} * (var(--cell-size) + 1px) + var(--cell-size) * 0.5)`}
+                    x2={`calc(${trajectoryGuide.to.x} * (var(--cell-size) + 1px) + var(--cell-size) * 0.5)`}
+                    y2={`calc(${trajectoryGuide.to.y} * (var(--cell-size) + 1px) + var(--cell-size) * 0.5)`}
+                    stroke={trajectoryGuide.color || '#38bdf8'}
+                    strokeWidth="3"
+                    strokeDasharray="4 4"
+                    strokeLinecap="round"
+                    markerEnd="url(#traj-arrow)"
+                    className="animate-pulse opacity-75"
+                  />
+                </svg>
+              )}
             </>
           );
         })()}

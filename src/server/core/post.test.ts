@@ -69,7 +69,9 @@ test('Should finalize past daily leaderboards and award top 3 podium wins', asyn
 
 test('Should finalize 6-tier daily post and award scaled whisps and podium medals across all tiers', async () => {
   const { getUserCurrency } = await import('./progress');
-  const pastDate = '2026-10-15';
+  const pastDateObj = new Date();
+  pastDateObj.setDate(pastDateObj.getDate() - 2);
+  const pastDate = pastDateObj.toISOString().split('T')[0] || '';
   const postId = `t3_six_tier_${pastDate}`;
 
   await redis.set(`date_post:${pastDate}`, postId);
