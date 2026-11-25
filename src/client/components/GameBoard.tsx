@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef, type TouchEvent } from 'react';
 import { LevelConfig, GameDifficulty, Position, BlockData } from '../types';
 import { playBlockPushSound, playSlideSound, playPortalSound, playThudSound, playMatchSound, playUnmatchSound, playWinMelody, playUndoSound } from '../utils/audio';
-import { startMusic, setMusicTheme, duckMusic, getMusicMuted } from '../utils/bgm';
 import { calculateParPushes, calculateStars, getNextPosWithPortalsDetails, dirToVector, formatBlockPushEmojis } from '../utils/puzzle';
 import { showToast, canRunAsUser } from '@devvit/web/client';
 import { trpc } from '../trpc';
@@ -346,30 +345,6 @@ export const GameBoard = ({
     setScorePosted(false);
   }, [levelConfig]);
 
-  // Sync background music theme with active theme
-  useEffect(() => {
-    setMusicTheme(currentTheme);
-  }, [currentTheme]);
-
-  // Autoplay on first user interaction in accordance with browser policies
-  useEffect(() => {
-    const handleFirstInteraction = () => {
-      if (!getMusicMuted()) {
-        startMusic();
-      }
-    };
-
-    window.addEventListener('click', handleFirstInteraction, { once: true });
-    window.addEventListener('keydown', handleFirstInteraction, { once: true });
-    window.addEventListener('touchstart', handleFirstInteraction, { once: true });
-
-    return () => {
-      window.removeEventListener('click', handleFirstInteraction);
-      window.removeEventListener('keydown', handleFirstInteraction);
-      window.removeEventListener('touchstart', handleFirstInteraction);
-    };
-  }, []);
-
   useEffect(() => {
     if (puzzleId) {
       trpc.puzzle.getStats.query(puzzleId)
@@ -438,7 +413,6 @@ export const GameBoard = ({
           playWinMelody();
         }
         trackClientEvent('game_solve_completed');
-        duckMusic(2500);
         setShakeLevel('md');
         setTimeout(() => setShakeLevel('none'), 220);
 

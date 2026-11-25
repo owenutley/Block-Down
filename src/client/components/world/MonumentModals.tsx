@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { type MonumentType, MONUMENTS } from './types';
 import { trpc } from '../../trpc';
 import { getMuted, setMuted } from '../../utils/audio';
-import { getMusicMuted, setMusicMuted } from '../../utils/bgm';
 import { WhispCharacter } from '../WhispCharacter';
 
 export type MonumentModalsProps = {
@@ -19,7 +18,6 @@ export const MonumentModals = ({
   onResetPosition,
 }: MonumentModalsProps) => {
   const [sfxMuted, setSfxMuted] = useState<boolean>(getMuted);
-  const [bgmMuted, setBgmMuted] = useState<boolean>(getMusicMuted);
   const [currency, setCurrency] = useState<number>(0);
   const [streak, setStreak] = useState<number>(0);
   const [dailyNumber, setDailyNumber] = useState<number | null>(null);
@@ -67,12 +65,6 @@ export const MonumentModals = ({
     const next = !sfxMuted;
     setSfxMuted(next);
     setMuted(next);
-  };
-
-  const handleToggleBgm = () => {
-    const next = !bgmMuted;
-    setBgmMuted(next);
-    setMusicMuted(next);
   };
 
   return (
@@ -192,23 +184,6 @@ export const MonumentModals = ({
                   }`}
                 >
                   {!sfxMuted ? 'ENABLED' : 'MUTED'}
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between p-3 rounded-2xl bg-purple-950/20 border border-purple-500/20">
-                <div className="flex flex-col">
-                  <span className="text-xs font-mono font-bold text-zinc-200">BACKGROUND MUSIC</span>
-                  <span className="text-[10px] font-mono text-zinc-400">Sanctuary soundscape</span>
-                </div>
-                <button
-                  onClick={handleToggleBgm}
-                  className={`px-3 py-1.5 rounded-xl font-mono text-xs font-bold transition-all cursor-pointer ${
-                    !bgmMuted
-                      ? 'bg-purple-500 text-black shadow-[0_0_12px_rgba(168,85,247,0.4)]'
-                      : 'bg-white/10 text-zinc-400'
-                  }`}
-                >
-                  {!bgmMuted ? 'ENABLED' : 'MUTED'}
                 </button>
               </div>
 

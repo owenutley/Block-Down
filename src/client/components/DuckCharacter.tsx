@@ -36,7 +36,7 @@ export const DuckCharacter = ({
       <img
         src={currentSprite}
         alt="Duck Character"
-        className="w-full h-full object-contain [image-rendering:pixelated] drop-shadow-[0_4px_8px_rgba(0,0,0,0.6)]"
+        className="w-full h-full object-contain [image-rendering:pixelated]"
         draggable={false}
       />
     </div>

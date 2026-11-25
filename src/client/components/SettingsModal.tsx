@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import { getMuted, setMuted } from '../utils/audio';
-import { getMusicMuted, setMusicMuted, getMusicVolume, setMusicVolume, setMusicTheme, getCurrentThemeAudioProfile } from '../utils/bgm';
 import { getShowCoordinates, setShowCoordinates as saveShowCoordinates } from '../utils/boardCoordinates';
 import { ThemeId, Theme, GameCharacter, THEMES, getBaseThemeId } from '../../shared/themes';
 import { TrailId, Trail, TRAILS } from '../../shared/trails';
@@ -52,8 +51,6 @@ export const SettingsModal = ({
 }: SettingsModalProps) => {
   const [settingsTab, setSettingsTab] = useState<'general' | 'themes' | 'characters' | 'trails'>('general');
   const [muted, setMutedState] = useState(getMuted());
-  const [musicMuted, setMusicMutedState] = useState(getMusicMuted());
-  const [bgmVol, setBgmVolState] = useState(getMusicVolume());
   const [coordinatesEnabled, setCoordinatesEnabled] = useState<boolean>(() =>
     showCoordinates !== undefined ? showCoordinates : getShowCoordinates()
   );
@@ -87,20 +84,8 @@ export const SettingsModal = ({
     setMutedState(next);
   };
 
-  const toggleMusicMuted = () => {
-    const next = !musicMuted;
-    setMusicMuted(next);
-    setMusicMutedState(next);
-  };
-
-  const handleMusicVolumeChange = (newVol: number) => {
-    setMusicVolume(newVol);
-    setBgmVolState(newVol);
-  };
-
   const handleThemeSelect = async (themeId: ThemeId) => {
     setCurrentTheme(themeId);
-    setMusicTheme(themeId);
     if (onEquipTheme) {
       await onEquipTheme(themeId);
     } else {
@@ -219,22 +204,6 @@ export const SettingsModal = ({
                 </button>
               </div>
 
-              {/* Background Music Toggle */}
-              <div className="flex items-center justify-between p-3.5 bg-white/5 rounded-2xl border border-white/10">
-                <div>
-                  <h3 className="font-bold text-sm">Background Music</h3>
-                  <p className="text-xs text-zinc-400">Relaxing ambient soundscapes</p>
-                </div>
-                <button
-                  onClick={toggleMusicMuted}
-                  className={`w-14 h-8 rounded-full transition-all duration-300 relative cursor-pointer ${musicMuted ? 'bg-zinc-700' : 'bg-purple-500 shadow-[0_0_10px_rgba(168,85,247,0.5)]'}`}
-                >
-                  <div
-                    className={`w-6 h-6 rounded-full bg-white absolute top-1 transition-all duration-300 ${musicMuted ? 'left-1' : 'left-7'}`}
-                  />
-                </button>
-              </div>
-
               {/* Board Coordinates (Chess Style) Toggle */}
               <div className="flex items-center justify-between p-3.5 bg-white/5 rounded-2xl border border-white/10">
                 <div>
@@ -256,45 +225,6 @@ export const SettingsModal = ({
                   />
                 </button>
               </div>
-
-              {/* Music Volume Presets */}
-              {!musicMuted && (
-                <div className="flex items-center justify-between p-3 bg-white/5 rounded-2xl border border-white/10 text-xs">
-                  <span className="font-bold text-zinc-300">Music Volume</span>
-                  <div className="flex items-center gap-1.5">
-                    {[
-                      { label: 'Soft', val: 0.2 },
-                      { label: 'Med', val: 0.4 },
-                      { label: 'High', val: 0.7 },
-                    ].map(preset => (
-                      <button
-                        key={preset.label}
-                        onClick={() => handleMusicVolumeChange(preset.val)}
-                        className={`px-2.5 py-1 rounded-lg font-bold transition-all cursor-pointer ${
-                          Math.abs(bgmVol - preset.val) < 0.1
-                            ? 'bg-purple-500 text-white shadow-[0_0_8px_rgba(168,85,247,0.4)]'
-                            : 'bg-white/10 text-zinc-400 hover:text-white'
-                        }`}
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Active Theme Soundtrack Info */}
-              {!musicMuted && (
-                <div className="flex items-center justify-between p-3 bg-white/5 rounded-2xl border border-white/10 text-xs">
-                  <div>
-                    <h4 className="font-bold text-zinc-300">Theme Soundtrack</h4>
-                    <p className="text-[11px] text-zinc-400">Procedural audio for active theme</p>
-                  </div>
-                  <span className="text-[11px] font-bold text-cyan-300 bg-cyan-950/80 px-2.5 py-1 rounded-xl border border-cyan-500/30">
-                    {getCurrentThemeAudioProfile().name}
-                  </span>
-                </div>
-              )}
 
               {/* How to Play Guide Button */}
               {onHowToPlay && (
