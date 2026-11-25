@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { DUCK_SPRITES, type DuckFacing } from './duckSprites';
 
 describe('DuckCharacter Sprites & Animations', () => {
-  it('defines forward, left, and right-down directional facing options with stand and 3 walk frames', () => {
-    const facings: DuckFacing[] = ['forward', 'left', 'right-down', 'left-forward'];
+  it('defines forward, down, left, and right-down directional facing options with stand and 3 walk frames', () => {
+    const facings: DuckFacing[] = ['forward', 'down', 'left', 'right-down', 'left-forward'];
     facings.forEach((facing) => {
       const animSet = DUCK_SPRITES[facing];
       expect(animSet).toBeDefined();
@@ -34,5 +34,9 @@ describe('DuckCharacter Sprites & Animations', () => {
     const rightWalk = DUCK_SPRITES['right-down'].walk;
     expect(rightWalk[0]).not.toEqual(rightWalk[1]);
     expect(rightWalk[1]).not.toEqual(rightWalk[2]);
+
+    const downWalk = DUCK_SPRITES['down'].walk;
+    expect(downWalk[0]).not.toEqual(downWalk[1]);
+    expect(downWalk[1]).not.toEqual(downWalk[2]);
   });
 });

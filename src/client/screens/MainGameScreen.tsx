@@ -30,6 +30,7 @@ const MOVE_TRANSITION_MS = 140; // 140ms smooth cubic-bezier interpolation
 
 const toVisualFacing = (dir: CardinalDirection): DuckFacing => {
   if (dir === 'up') return 'forward';
+  if (dir === 'down') return 'down';
   if (dir === 'left') return 'left';
   return 'right-down';
 };

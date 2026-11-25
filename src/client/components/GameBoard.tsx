@@ -7,6 +7,7 @@ import { trpc } from '../trpc';
 import { trackClientEvent } from '../utils/analytics';
 import { ThemeId, ThemeConfig, getBaseThemeId, Theme, THEMES, GameCharacter } from '../../shared/themes';
 import { ThemeBoardRenderer, THEME_STYLES } from './ThemeBoardRenderer';
+import { type DuckFacing } from './duckSprites';
 import { TrailId, Trail, TRAILS } from '../../shared/trails';
 import { TutorialModal } from './TutorialModal';
 import { SettingsModal } from './SettingsModal';
@@ -124,6 +125,9 @@ export const GameBoard = ({
   const [claimedShareRewardToday, setClaimedShareRewardToday] = useState<boolean>(hasClaimedDailyShareReward || false);
   const [showCoordinates, setShowCoordinates] = useState<boolean>(() => getShowCoordinates());
   const [isDoorUnlocked, setIsDoorUnlocked] = useState(false);
+  const [duckFacing, setDuckFacing] = useState<DuckFacing>('down');
+  const [isPlayerMoving, setIsPlayerMoving] = useState<boolean>(false);
+  const walkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (hasClaimedDailyShareReward !== undefined) {
@@ -502,10 +506,33 @@ export const GameBoard = ({
   useEffect(() => {
     return () => {
       clearAnimationTimers();
+      if (walkTimerRef.current !== null) {
+        clearTimeout(walkTimerRef.current);
+      }
     };
   }, []);
 
+  const triggerDuckWalk = (direction: Position) => {
+    if (direction.y < 0) {
+      setDuckFacing('forward');
+    } else if (direction.y > 0) {
+      setDuckFacing('down');
+    } else if (direction.x < 0) {
+      setDuckFacing('left');
+    } else if (direction.x > 0) {
+      setDuckFacing('right-down');
+    }
+    setIsPlayerMoving(true);
+    if (walkTimerRef.current !== null) {
+      clearTimeout(walkTimerRef.current);
+    }
+    walkTimerRef.current = setTimeout(() => {
+      setIsPlayerMoving(false);
+    }, 200);
+  };
+
   const movePlayer = (direction: Position) => {
+    triggerDuckWalk(direction);
     const doorX = Math.floor(levelConfig.gridSize / 2);
 
     if (isStoryMode && isDoorUnlocked) {
@@ -1728,6 +1755,10 @@ export const GameBoard = ({
               showCoordinates={showCoordinates}
               isStoryMode={isStoryMode}
               isDoorUnlocked={isDoorUnlocked}
+              useDuckCharacter={true}
+              playerFacing={duckFacing}
+              isPlayerMoving={isPlayerMoving}
+              is3D={true}
             />
           </div>
 

@@ -8,6 +8,8 @@ import { colorToBlockType } from '../utils/puzzle';
 import { shouldShowTrails } from '../utils/device';
 import { WallNeighbors, computeWallNeighbors, computeWallCornerRadii } from '../utils/wallAutotiling';
 import { getBoardFiles, getBoardRanks } from '../utils/boardCoordinates';
+import { DuckCharacter } from './DuckCharacter';
+import { type DuckFacing } from './duckSprites';
 
 interface ThemeStyles {
   bgClass: string;
@@ -3183,6 +3185,10 @@ export const ThemeBoardRenderer = memo(({
   isStoryMode = false,
   isDoorUnlocked = false,
   trajectoryGuide,
+  useDuckCharacter = false,
+  playerFacing = 'right-down',
+  isPlayerMoving = false,
+  is3D = false,
 }: {
   gridSize: number;
   walls: Position[];
@@ -3208,6 +3214,10 @@ export const ThemeBoardRenderer = memo(({
   isStoryMode?: boolean;
   isDoorUnlocked?: boolean;
   trajectoryGuide?: { from: Position; to: Position; color: string } | null;
+  useDuckCharacter?: boolean;
+  playerFacing?: DuckFacing;
+  isPlayerMoving?: boolean;
+  is3D?: boolean;
 }) => {
   const trailsEnabled = shouldShowTrails(showTrails);
 
@@ -3388,8 +3398,16 @@ export const ThemeBoardRenderer = memo(({
         borderRadius: 'calc(var(--cell-size) * 0.35)',
         borderWidth: 'calc(var(--cell-size) * 0.12)',
         borderStyle: 'solid',
+        ...(is3D ? { transformStyle: 'preserve-3d' } : {}),
       }}
     >
+      {is3D && (
+        /* 3D Extruded South Cliff Slab (Physical Board Thickness) */
+        <div
+          className="absolute -left-[calc(var(--cell-size)*0.12)] -right-[calc(var(--cell-size)*0.12)] top-full -mt-1.5 h-3.5 sm:h-4 rounded-b-2xl bg-gradient-to-b from-slate-800 via-slate-900 to-slate-950 border-x border-b border-white/20 shadow-[0_14px_28px_rgba(0,0,0,0.85)] pointer-events-none"
+          aria-hidden="true"
+        />
+      )}
       {Array.from({ length: gridSize * gridSize }).map((_, i) => {
         const x = i % gridSize;
         const y = Math.floor(i / gridSize);
@@ -3427,6 +3445,7 @@ export const ThemeBoardRenderer = memo(({
           width: 'calc(100% - 2 * var(--grid-padding))',
           height: 'calc(100% - 2 * var(--grid-padding))',
           overflow: 'visible',
+          ...(is3D ? { transformStyle: 'preserve-3d' } : {}),
         }}
       >
         {portals.map((portal) => {
@@ -3640,7 +3659,32 @@ export const ThemeBoardRenderer = memo(({
           });
 
           const charId = activeCharacter || 'neon';
-          const playerElement = <CharacterOrb id={charId} />;
+          const playerElement = useDuckCharacter ? (
+            is3D ? (
+              <div
+                className="w-full h-full flex items-center justify-center"
+                style={{
+                  transformStyle: 'preserve-3d',
+                  transformOrigin: 'bottom center',
+                  transform: 'translate3d(0, 0, 12px) rotateX(-24deg)',
+                }}
+              >
+                <DuckCharacter
+                  facing={playerFacing}
+                  isMoving={isPlayerMoving}
+                  className="w-full h-full"
+                />
+              </div>
+            ) : (
+              <DuckCharacter
+                facing={playerFacing}
+                isMoving={isPlayerMoving}
+                className="w-full h-full"
+              />
+            )
+          ) : (
+            <CharacterOrb id={charId} />
+          );
 
           // eslint-disable-next-line react-hooks/purity
           const nowPlayer = Date.now();
@@ -3671,13 +3715,14 @@ export const ThemeBoardRenderer = memo(({
             <>
               {renderedBlocks}
               <div
-                className="absolute aspect-square filter drop-shadow-[3px_3px_0px_rgba(0,0,0,0.65)] z-30"
+                className={`absolute aspect-square z-30 ${useDuckCharacter ? '' : 'filter drop-shadow-[3px_3px_0px_rgba(0,0,0,0.65)]'}`}
                 style={{
                   width: 'var(--cell-size)',
                   height: 'var(--cell-size)',
                   transform: `translate3d(calc(${playerPos.x} * (var(--cell-size) + 1px)), calc(${playerPos.y} * (var(--cell-size) + 1px)), 0px)`,
                   transition: playerTransitionStyle,
                   willChange: 'transform',
+                  ...(is3D ? { transformStyle: 'preserve-3d' } : {}),
                 }}
               >
                 {playerElement}
@@ -3762,14 +3807,39 @@ export const ThemeBoardRenderer = memo(({
     </div>
   );
 
+  const wrapWith3D = (content: React.ReactNode) => {
+    if (!is3D) return content;
+    return (
+      <div
+        className="flex items-center justify-center"
+        style={{
+          perspective: '1000px',
+          perspectiveOrigin: '50% 60%',
+        }}
+      >
+        <div
+          style={{
+            transformStyle: 'preserve-3d',
+            transform: 'rotateX(24deg)',
+          }}
+        >
+          {content}
+        </div>
+      </div>
+    );
+  };
+
   if (!showCoordinates) {
-    return boardElement;
+    return wrapWith3D(boardElement);
   }
 
-  return (
+  return wrapWith3D(
     <div
       className="inline-grid grid-cols-[auto_auto] items-start select-none"
-      style={containerStyles}
+      style={{
+        ...containerStyles,
+        ...(is3D ? { transformStyle: 'preserve-3d' } : {}),
+      }}
     >
       {/* Top-Left: Vertical ranks gutter (numbers 9 down to 1) */}
       <div
