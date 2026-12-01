@@ -1,8 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { CharacterOrb } from './ThemeBoardRenderer';
+import { SentinelCharacter } from './SentinelCharacter';
 import { HexagonBlock } from './HexagonBlock';
-import { ShardIcon } from './ShardIcon';
-import { trpc } from '../trpc';
 
 type Position = { x: number; y: number };
 
@@ -51,7 +49,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   {
     title: 'Step 3: Match All Colors',
     instruction: 'Both colored blocks must reach their matching colored targets.',
-    tip: 'Solve both to complete the training and collect your Light Whisp bonus!',
+    tip: 'Solve both to complete the training!',
     gridSize: 4,
     playerStart: { x: 1, y: 1 },
     blocks: [
@@ -279,7 +277,7 @@ const TutorialStepStage = ({
                 {/* Player Orb */}
                 {isPlayerCell && (
                   <div className="w-full h-full p-1 z-20 transition-all pointer-events-none">
-                    <CharacterOrb id="neon" />
+                    <SentinelCharacter facing="down" />
                   </div>
                 )}
               </div>
@@ -357,12 +355,7 @@ export const MiniTutorialModal = ({
     }
   };
 
-  const handleClaim = async () => {
-    try {
-      await trpc.currency.completeTutorial.mutate();
-    } catch {
-      // Graceful fallback
-    }
+  const handleClaim = () => {
     onComplete();
   };
 
@@ -408,16 +401,12 @@ export const MiniTutorialModal = ({
               You know the mechanics! Push blocks onto matching color targets and slide your way to victory.
             </p>
 
-            <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-sm font-extrabold mb-6 shadow-inner">
-              <ShardIcon className="w-4 h-4 text-amber-300" />
-              <span>+50 Light Whisps Bonus Reward</span>
-            </div>
 
             <button
               onClick={handleClaim}
               className="w-full rounded-2xl theme-btn py-3.5 text-base font-extrabold transition-all hover:scale-102 active:scale-98 shadow-lg cursor-pointer flex items-center justify-center gap-2"
             >
-              <span>Collect & Play Now</span>
+              <span>Play Today's Puzzle</span>
               <span>→</span>
             </button>
           </div>

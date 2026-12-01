@@ -457,52 +457,6 @@ export const getBaseThemeId = (themeId: string): BaseThemeId => {
   return 'neon';
 };
 
-export const getThemeBgClass = (themeId: ThemeId, activeThemeStyle?: Theme): string => {
-  if (activeThemeStyle?.bgGradient) {
-    return activeThemeStyle.bgGradient;
-  }
-  const base = getBaseThemeId(themeId);
-  switch (base) {
-    case 'winter':
-      return 'bg-theme-winter';
-    case 'forest':
-      return 'bg-theme-forest';
-    case 'candy':
-      return 'bg-theme-candy';
-    case 'space':
-      return 'bg-theme-space';
-    case 'ocean':
-      return 'bg-theme-ocean';
-    case 'retro':
-      return 'bg-theme-retro';
-    case 'desert':
-      return 'bg-theme-desert';
-    case 'spooky':
-      return 'bg-theme-spooky';
-    case 'volcanic':
-      return 'bg-theme-volcanic';
-    case 'vantage':
-      return 'bg-theme-vantage';
-    case 'papercraft':
-      return 'bg-theme-papercraft';
-    case 'steampunk':
-      return 'bg-theme-steampunk';
-    case 'olympus':
-      return 'bg-theme-olympus';
-    case 'pirate':
-      return 'bg-theme-pirate';
-    case 'synthwave':
-      return 'bg-theme-synthwave';
-    case 'relic':
-      return 'bg-theme-relic';
-    case 'chronolith':
-      return 'bg-theme-chronolith';
-    case 'neon':
-    default:
-      return 'bg-theme-neon';
-  }
-};
-
 export type GameCharacter = {
   id: string;
   name: string;
@@ -531,5 +485,4 @@ export const CHARACTERS: GameCharacter[] = [
   { id: 'golden_mecha', name: 'Golden Mecha', cost: 0, description: 'Exclusive 30-Day Streak reward! Gleaming 24k polished gold mecha bot with royal crown crest, gold ear-jacks, and glowing amber solar visor.', earnRequirement: '30-Day Streak' },
   { id: 'chronolith', name: 'Chronolith Sovereign', cost: 0, description: 'Mythic 100% Chronolith Awakening reward! An ascended celestial titan forged from cosmic obsidian, with a radiant crystal visor, living rune conduits, and a floating starlight crown.', earnRequirement: '100% Chronolith Awakened' }
 ];
-
 

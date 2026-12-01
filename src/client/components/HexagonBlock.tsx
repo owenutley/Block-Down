@@ -2,7 +2,7 @@ import React, { useId, memo } from 'react';
 import { BlockType } from '../types';
 import { BaseThemeId, ColorId, ShapeId } from '../../shared/themes';
 import { PuzzleShape } from './PuzzleShape';
-import { COLOR_PALETTES, getThemeColorPalette } from './ThemeBoardRenderer';
+import { COLOR_PALETTES, getThemeColorPalette } from './themeStyles';
 
 export interface HexagonBlockProps {
   blockType?: BlockType | string;

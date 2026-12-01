@@ -1,122 +1,65 @@
 # Block Down
 
-Block Down is an ice-sliding grid puzzle game built for Reddit using Devvit Web. Players navigate a robotic character to push colored blocks onto matching target slots. Blocks slide until they hit a wall, obstacle, portal, or another block.
+**Block Down** is a daily ice-sliding block puzzle for Reddit, built with **Devvit Web**. Every day a new 15×15 puzzle is posted to the subreddit. Steer a pixel-art Sentinel around the board, push the blue and yellow crystal blocks onto their matching target runes, and try to finish in as few pushes as possible.
 
 ---
 
-## Core Gameplay
+## How It Plays
 
-* **Movement**: Move your character one square at a time across the grid.
-* **Ice-Slide Physics**: Pushing a block slides it continuously until it collides with a wall, obstacle, or another block.
-* **Portals**: Colored portal pairs teleport sliding blocks across the board and redirect their slide direction based on portal orientation.
-* **Objective**: Place every block onto its matching target destination using as few pushes and moves as possible.
-* **Helpers**:
-  * **Undo**: Step back your last move.
-  * **Reset**: Restart the current puzzle from the beginning.
-  * **Audio**: Toggle background music and sound effects.
+* **Grid movement**: Move one tile at a time with the arrow keys or swipes.
+* **Ice-slide pushes**: A pushed block slides until it hits a wall, another block, or the edge of the board.
+* **Par and stars**: Each puzzle has a par push count. Finishing at or under par earns more stars.
+* **Undo / Reset**: `U` undoes your last move and `R` restarts the puzzle.
 
 ---
 
-## Game Modes
+## Daily Loop
 
-### 1. Daily Puzzle
-A new competitive puzzle is released every day. Compete on global leaderboards for fewest pushes, fewest moves, and fastest solve time. Completing the daily puzzle awards Neon Shards and advances your play streak.
-
-### 2. Daily Warm-Up
-A lighter companion puzzle alongside each daily puzzle, designed for quick sessions:
-* **Monday and Tuesday**: Tier 0 (2 blocks, 3 minimum pushes)
-* **Wednesday and Thursday**: Tier 1 (3 blocks, 5 minimum pushes)
-* **Friday, Saturday, and Sunday**: Tier 2 (3 blocks, 7 minimum pushes)
-
-### 3. Campaign (Adventure)
-Progress through handcrafted level sets divided into Easy, Medium, and Hard stages. Completing campaign stages awards shards and unlocks exclusive shop cosmetics.
-
-### 4. Past Puzzles Archive
-Replay previously published daily puzzles to practice and earn bonus shards.
-
-### 5. Puzzle Maker & Community Challenges
-Design custom 9x9 puzzles using the in-game editor:
-* Place custom walls, blocks, targets, and portals.
-* Solve and verify your level to prove it can be completed.
-* Publish directly to Reddit as a post with the Player Challenge flair, with your username credited as author.
-
-### 6. Weekly Creator Contest (Master Architect)
-A weekly contest for community level creators:
-* **Creation Phase (first 3 days)**: Submit your custom puzzle.
-* **Solving Phase (remaining 4 days)**: Players solve entries. Puzzles are ranked dynamically by difficulty based on solve rates, attempts, and move efficiency.
-* **Prizes**: Top 3 creators earn Neon Shards and creator trophies for their profile showcase.
+* Puzzles come from `src/shared/blockDownGenerator.ts`: a backward-pull scramble (from the solved state) followed by an exact push-count solver that sets par to the true minimum. Difficulty runs 1–20 (par = difficulty + 1).
+* Daily difficulty is shown out of 10 and follows a weekly curve (`WEEKLY_DAILY_DIFFICULTY` in `src/shared/difficultyTiers.ts`): Mon 4 → Sat 10, using generator levels 8–20.
+* A scheduler task (`daily-pipeline`, every 5 min) pre-generates the next two days' puzzles in short slices (`src/server/core/dailyPipeline.ts`), because the hardest levels need up to ~1 minute of generator time.
+* The `daily-post` task (00:00 UTC) posts `Daily Puzzle #N · x/10` with a pinned scores comment, using the pre-generated puzzle. If none is ready it tries a short live generation, then falls back to a verified bank (`src/server/core/puzzleBank.ts`).
+* When the new daily is posted, the previous day's leaderboard is finalized and the podium finishers are rewarded.
+* Players build **daily streaks**. Streak milestones update their subreddit flair.
+* After solving, players can post a score comment (pushes vs. par, time, stars, block order) to the post thread.
+* Older daily posts still work and serve the puzzle they were created with (including 9×9 boards, other colors and portals from earlier formats).
 
 ---
 
-## Player Progression & Features
+## Project Layout
 
-* **Play Streaks & Reddit User Flair**: Maintain your daily streak to earn user flair updates on the subreddit (for example, `7 Day Streak`).
-* **Streak Freeze Protection**: Up to 3 streak freezes are automatically applied during any 30-day window if you miss a day.
-* **Player Profile**: Tracks completed puzzles, total pushes, moves, stars earned, weekly contest trophies, and an interactive 60-day activity calendar.
-* **Cosmetic Shop**: Spend earned Neon Shards on:
-  * **Board Themes**: Visual board styles including Neon Cyber, Winter Wonderland, Retro Arcade, Cyber Synthwave, and more.
-  * **Character Skins**: Distinct avatar looks for your robotic character.
-  * **Block Trails**: Visual slide trails left behind by moving blocks.
-
----
-
-## Developer & Moderator Panel
-
-Subreddit moderators can open the Dev Panel from the main menu:
-* **Puzzles**: Create, test, edit, delete, and import/export puzzle configurations.
-* **Themes**: Customize block colors and target shapes for all game themes.
-* **Analytics**: View real-time daily active users (DAU), total solves, and most-used game features.
+* `src/client` holds the React UI that runs in the Reddit iframe.
+  * `splash.html` / `splash.tsx` is the inline feed view. Keep it light.
+  * `game.html` / `game.tsx` is the expanded game view (`GameContainer` → `GameBoard`).
+* `src/server` holds the Hono + tRPC backend (Redis, Reddit API).
+  * `trpc.ts` defines the API used by the client.
+  * `core/` contains puzzles, posts, progress/streaks, leaderboards, analytics and score verification.
+  * `routes/` contains the menu, scheduler and trigger endpoints registered in `devvit.json`.
+* `src/shared` holds code used on both sides: the puzzle simulation, the backtracking puzzle generator, difficulty tiers and types.
+* `tools/` and `scripts/` contain dev-only generator diagnostics and batch tests (not shipped).
+* `DATABASE_SCHEMA.md` documents the Redis keys.
 
 ---
 
 ## Tech Stack
 
-* **Frontend**: React 19, Tailwind CSS 4, Vite (Devvit Web iframe)
-* **Backend**: Node.js 22 serverless environment, Hono, tRPC
+* **Frontend**: React 19, Tailwind CSS 4, Vite
+* **Backend**: Node.js 22 (Devvit serverless), Hono, tRPC v11
 * **Storage**: Redis via `@devvit/web/server`
-* **Puzzle Generator**: Procedural reverse-search solver with stage step-downs and static fail-safes
-
-Documentation:
-* [PUZZLE_GENERATOR.md](file:///c:/Users/owenu/Documents/game-dev/devvit-games/block-down/PUZZLE_GENERATOR.md): Explains the reverse-push generator, reachability algorithms, and solver rules.
-* [THEME_CREATION_GUIDE.md](file:///c:/Users/owenu/Documents/game-dev/devvit-games/block-down/THEME_CREATION_GUIDE.md): Guidelines for creating custom themes, block shapes, and characters.
+* **Testing**: Vitest
 
 ---
 
-## Development Setup
+## Development
 
-### Prerequisites
-* Node.js v22 or higher
-* Reddit account with developer access to a test subreddit
-* Devvit CLI installed
-
-### Running Locally
-1. Install dependencies:
-   ```bash
-   npm install
-   ```
-2. Log in with Devvit:
-   ```bash
-   npm run login
-   ```
-3. Start the dev server:
-   ```bash
-   npm run dev
-   ```
-4. Open the playtest link output in your terminal.
+1. `npm install`
+2. `npm run login` to log in to Devvit
+3. `npm run dev` to playtest on the dev subreddit (`block_down_dev`)
 
 ### Checks & Publishing
-* Run type checks: `npm run type-check`
-* Run linter: `npm run lint`
-* Deploy to Reddit: `npm run deploy`
-* Launch for review: `npm run launch`
 
----
-
-## Privacy & Data Practices
-
-* **Storage**: All player data (scores, streaks, custom levels, shop inventory) is stored inside Reddit's serverless Redis database.
-* **Third Parties**: No external analytics, tracking pixels, or third-party servers are used.
-* **Permissions**:
-  * Score sharing (`SUBMIT_COMMENT`) is triggered only when a player clicks the share button.
-  * Level publishing (`SUBMIT_POST`) prompts for user authorization before creating a Reddit post.
-* **Moderator Security**: Administrative endpoints and puzzle solutions are protected on the server using `moderatorProcedure`.
+* `npm run type-check`
+* `npm run lint`
+* `npm run test`
+* `npm run deploy` runs all checks, then uploads
+* `npm run launch` deploys and submits for review

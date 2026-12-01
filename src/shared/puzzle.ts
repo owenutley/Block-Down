@@ -397,3 +397,12 @@ export const getSolutionHeaderTitle = (input: SolutionHeaderInput): string => {
 };
 
 
+
+/** Star rating for a solve: 3 at or under par, 2 within a small margin, else 1. */
+export const calculateStars = (pushCount: number, par: number): 1 | 2 | 3 => {
+  if (pushCount <= 0) return 3;
+  if (pushCount <= par) return 3;
+  const twoStarLimit = Math.max(par + 2, Math.ceil(par * 1.4));
+  if (pushCount <= twoStarLimit) return 2;
+  return 1;
+};

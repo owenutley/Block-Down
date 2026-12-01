@@ -1,7 +1,6 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { DIFFICULTY_TIERS, DailyDifficultyTier, DailyTierKey, getTierMeta } from '../../shared/difficultyTiers';
 import { DailyTierInfo } from '../../shared/types';
-import { ShardIcon } from './ShardIcon';
 import { cn } from '../utils';
 
 export type DailyTierDropdownProps = {
@@ -49,7 +48,6 @@ export const DailyTierDropdown = ({
         par,
         blocksCount,
         completed: isCompleted,
-        shardsReward: meta.shardsReward,
       } as DailyTierInfo;
     });
   }, [tiersData]);
@@ -148,12 +146,6 @@ export const DailyTierDropdown = ({
                   </div>
 
                   <div className="flex items-center gap-2">
-                    {/* Shard Reward Tag */}
-                    <span className="flex items-center gap-0.5 text-[9px] font-mono font-bold text-amber-300">
-                      <ShardIcon className="w-2.5 h-2.5 text-amber-300 shrink-0" />
-                      <span>+{meta.shardsReward}</span>
-                    </span>
-
                     {/* Solved Checkmark */}
                     {isCompleted && (
                       <span className="flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-black shadow-sm">

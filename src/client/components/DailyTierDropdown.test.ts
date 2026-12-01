@@ -37,7 +37,6 @@ describe('DailyTierDropdown Component', () => {
             par: 12,
             blocksCount: 6,
             completed: true,
-            shardsReward: 20,
           },
         },
       })

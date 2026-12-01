@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import type { OnAppInstallRequest, OnPostDeleteRequest, TriggerResponse } from '@devvit/web/shared';
 
 import { createPost } from '../core/post';
+import { runLegacyMigration } from '../core/legacy';
 
 export const triggers = new Hono();
 
@@ -76,4 +77,22 @@ triggers.post('/on-comment-create', async (c) => {
     },
     200
   );
+});
+
+triggers.post('/on-app-upgrade', async (c) => {
+  try {
+    const result = await runLegacyMigration();
+    return c.json<TriggerResponse>(
+      {
+        status: 'success',
+        message: result.skipped
+          ? 'Legacy Whisps migration already completed'
+          : `Legacy Whisps migration: checked ${result.checked}, converted ${result.converted}`,
+      },
+      200
+    );
+  } catch (error) {
+    console.error(`Legacy migration failed: ${error}`);
+    return c.json<TriggerResponse>({ status: 'error', message: 'Legacy migration failed' }, 400);
+  }
 });

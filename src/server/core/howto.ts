@@ -10,7 +10,7 @@ export const DEFAULT_TUTORIAL_PAGES: TutorialPage[] = [
     title: 'How to Play: The Basics',
     subtitle: 'Core Objective',
     icon: '🎯',
-    description: 'You control the white glowing Core. Navigate around the grid to push colorful block shapes into their matching dashed target slots.',
+    description: 'You control the Rune Sentinel. Walk around the board and push each crystal block onto the glowing rune with its matching symbol.',
     puzzle: {
       width: 5,
       height: 5,
@@ -51,7 +51,7 @@ export const DEFAULT_TUTORIAL_PAGES: TutorialPage[] = [
     title: 'Star Ratings & Rewards',
     subtitle: 'Mastery & Economy',
     icon: '⭐',
-    description: 'Every puzzle has an optimal Par push target. Fewer pushes earn higher star ratings and bonus Neon Shards (✦)! Use shards in the Shop to equip custom themes and character skins.',
+    description: 'Every puzzle has an optimal Par push target. Finish at or under par to earn all three stars!',
   },
   {
     id: 'tut-daily-streaks',
@@ -59,7 +59,7 @@ export const DEFAULT_TUTORIAL_PAGES: TutorialPage[] = [
     title: 'Daily Streaks & Community',
     subtitle: 'Daily Routines',
     icon: '🔥',
-    description: 'Play the Daily Puzzle every day to build your Daily Streak. Reach 3-day, 7-day, and 30-day streak milestones for massive shard payouts! Share your daily score card in post comments.',
+    description: 'Play the Daily Puzzle every day to build your Daily Streak. Your streak shows on your subreddit flair at 3, 7, 14, 30 and 60 days. Share your daily score card in post comments.',
   },
 ];
 

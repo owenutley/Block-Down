@@ -9,24 +9,6 @@
       },
       "game": {
         "entry": "game.html"
-      },
-      "main-game": {
-        "entry": "game.html"
-      },
-      "slide-match": {
-        "entry": "slide-match.html"
-      },
-      "puzzle-maker": {
-        "entry": "puzzle-maker.html"
-      },
-      "shop": {
-        "entry": "shop.html"
-      },
-      "community": {
-        "entry": "community.html"
-      },
-      "profile": {
-        "entry": "profile.html"
       }
     }
   },
@@ -64,12 +46,17 @@
       "daily-post": {
         "endpoint": "/internal/scheduler/daily-post",
         "cron": "0 0 * * *"
+      },
+      "daily-pipeline": {
+        "endpoint": "/internal/scheduler/daily-pipeline",
+        "cron": "*/5 * * * *"
       }
     }
   },
   "triggers": {
     "onAppInstall": "/internal/triggers/on-app-install",
-    "onPostDelete": "/internal/triggers/on-post-delete"
+    "onPostDelete": "/internal/triggers/on-post-delete",
+    "onAppUpgrade": "/internal/triggers/on-app-upgrade"
   },
   "scripts": {
     "dev": "vite build --watch",

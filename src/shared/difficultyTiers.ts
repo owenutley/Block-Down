@@ -20,7 +20,6 @@ export type DifficultyTierMeta = {
   badgeGlow: string;
   minPushes: number;
   targetBlocks: number;
-  shardsReward: number;
   generatorStage: number;
 };
 
@@ -37,7 +36,6 @@ export const DIFFICULTY_TIERS: readonly DifficultyTierMeta[] = Object.freeze([
     badgeGlow: 'shadow-[0_0_12px_rgba(16,185,129,0.35)]',
     minPushes: 3,
     targetBlocks: 2,
-    shardsReward: 5,
     generatorStage: 1,
   },
   {
@@ -52,7 +50,6 @@ export const DIFFICULTY_TIERS: readonly DifficultyTierMeta[] = Object.freeze([
     badgeGlow: 'shadow-[0_0_12px_rgba(6,182,212,0.35)]',
     minPushes: 5,
     targetBlocks: 3,
-    shardsReward: 10,
     generatorStage: 6,
   },
   {
@@ -67,7 +64,6 @@ export const DIFFICULTY_TIERS: readonly DifficultyTierMeta[] = Object.freeze([
     badgeGlow: 'shadow-[0_0_12px_rgba(59,130,246,0.35)]',
     minPushes: 7,
     targetBlocks: 3,
-    shardsReward: 15,
     generatorStage: 11,
   },
   {
@@ -82,7 +78,6 @@ export const DIFFICULTY_TIERS: readonly DifficultyTierMeta[] = Object.freeze([
     badgeGlow: 'shadow-[0_0_12px_rgba(245,158,11,0.35)]',
     minPushes: 9,
     targetBlocks: 4,
-    shardsReward: 20,
     generatorStage: 16,
   },
   {
@@ -97,7 +92,6 @@ export const DIFFICULTY_TIERS: readonly DifficultyTierMeta[] = Object.freeze([
     badgeGlow: 'shadow-[0_0_12px_rgba(139,92,246,0.35)]',
     minPushes: 12,
     targetBlocks: 5,
-    shardsReward: 25,
     generatorStage: 21,
   },
   {
@@ -112,7 +106,6 @@ export const DIFFICULTY_TIERS: readonly DifficultyTierMeta[] = Object.freeze([
     badgeGlow: 'shadow-[0_0_12px_rgba(244,63,94,0.35)]',
     minPushes: 16,
     targetBlocks: 6,
-    shardsReward: 30,
     generatorStage: 31,
   },
 ]);
@@ -185,3 +178,35 @@ export const isSixTierDaily = (
   return false;
 };
 
+
+/**
+ * Daily puzzle difficulty, on a 1-10 scale (the generator itself supports 1-20; 10-scale x2).
+ * The daily uses 4/10 - 10/10. Change this table to retune the week.
+ * Index 0 = Sunday (by the puzzle's UTC date).
+ */
+export const DAILY_DIFFICULTY_MIN = 4;
+export const DAILY_DIFFICULTY_MAX = 10;
+export const WEEKLY_DAILY_DIFFICULTY: readonly number[] = Object.freeze([9, 4, 5, 6, 7, 8, 10]);
+
+export const clampDailyDifficulty = (d: number): number =>
+  Math.min(DAILY_DIFFICULTY_MAX, Math.max(DAILY_DIFFICULTY_MIN, Math.round(Number.isFinite(d) ? d : DAILY_DIFFICULTY_MIN)));
+
+export const getWeeklyDailyDifficulty = (dateStr: string): number => {
+  const day = new Date(`${dateStr}T12:00:00Z`).getUTCDay();
+  return clampDailyDifficulty(WEEKLY_DAILY_DIFFICULTY[Number.isNaN(day) ? 3 : day] ?? 6);
+};
+
+/** Daily difficulty (x/10) -> generator difficulty (1-20). */
+export const dailyDifficultyToGenerator = (d10: number): number => clampDailyDifficulty(d10) * 2;
+
+/** Daily difficulty (x/10) -> legacy 6-tier badge used across the UI. */
+export const dailyDifficultyToTier = (d10: number): DailyDifficultyTier => {
+  const d = clampDailyDifficulty(d10);
+  if (d <= 4) return 3;
+  if (d <= 6) return 4;
+  if (d <= 8) return 5;
+  return 6;
+};
+
+export const getWeeklyDailyTier = (dateStr: string): DailyDifficultyTier =>
+  dailyDifficultyToTier(getWeeklyDailyDifficulty(dateStr));

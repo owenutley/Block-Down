@@ -1,6 +1,10 @@
 @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;900&display=swap');
 @import 'tailwindcss';
 
+@theme {
+  --breakpoint-xs: 30rem;
+}
+
 @layer base {
   :root {
     --grid-padding: 0.25rem;
@@ -63,6 +67,26 @@
         calc((100cqmin - 46px - (var(--grid-size, 9) - 1) * 1px) / (var(--grid-size, 9) + 0.25)),
         3.4rem
       );
+    }
+  }
+
+  /* Responsive Game Board Stage: fits exact remaining flex space on mobile & desktop */
+  .game-board-stage {
+    --board-size: min(86vw, 54vh);
+  }
+
+  .game-board-stage--large {
+    --board-size: min(94vw, 62vh);
+  }
+
+  @supports (container-type: size) {
+    .game-board-stage {
+      container-type: size;
+      --board-size: min(100cqw, 100cqh, 34rem);
+    }
+
+    .game-board-stage--large {
+      --board-size: min(100cqw, 100cqh, 42rem);
     }
   }
 
@@ -176,6 +200,19 @@
       -webkit-backdrop-filter: none !important;
       background: rgba(12, 12, 20, 0.9) !important;
     }
+
+    .iso-wall-sprite {
+      filter: none !important;
+    }
+
+    .iso-board-glow {
+      filter: none !important;
+      opacity: 0.35 !important;
+    }
+  }
+
+  .iso-wall-sprite {
+    filter: drop-shadow(0 5px 4px rgba(0, 0, 0, 0.75));
   }
 
   /* Glassmorphism Panel (Darker for contrast) */
@@ -342,13 +379,15 @@
 
   /* Theme Background Designs (Outside gameplay area) */
   .bg-theme-neon {
-    background-color: #020612;
+    background-color: #070910;
     background-image:
-      linear-gradient(rgba(6, 182, 212, 0.15) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(6, 182, 212, 0.15) 1px, transparent 1px),
-      radial-gradient(circle at 50% 45%, rgba(6, 182, 212, 0.2), transparent 65%),
-      radial-gradient(circle at 50% 50%, transparent 40%, rgba(2, 6, 18, 0.85) 100%);
-    background-size: 32px 32px, 32px 32px, 100% 100%, 100% 100%;
+      radial-gradient(ellipse 55% 45% at 50% 52%, rgba(34, 211, 238, 0.10), transparent 70%),
+      radial-gradient(circle at 8% 6%, rgba(245, 158, 11, 0.10), transparent 32%),
+      radial-gradient(circle at 92% 6%, rgba(245, 158, 11, 0.10), transparent 32%),
+      linear-gradient(rgba(148, 163, 184, 0.045) 2px, transparent 2px),
+      linear-gradient(90deg, rgba(148, 163, 184, 0.03) 2px, transparent 2px),
+      radial-gradient(circle at 50% 50%, transparent 35%, rgba(2, 3, 8, 0.9) 100%);
+    background-size: 100% 100%, 100% 100%, 100% 100%, 64px 32px, 64px 64px, 100% 100%;
   }
 
   .bg-theme-winter {
@@ -1012,6 +1051,27 @@
   100% {
     transform: translateX(100%);
   }
+}
+
+@keyframes stone-roll-down {
+  0% {
+    transform: translate(-10%, 0%) rotate(0deg);
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  92% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(102%, 175%) rotate(720deg);
+    opacity: 0;
+  }
+}
+
+.animate-stone-roll-down {
+  animation: stone-roll-down 3.4s linear infinite;
 }
 
 @keyframes splash-target-ring {

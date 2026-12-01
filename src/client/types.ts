@@ -31,20 +31,3 @@ export type LevelConfig = {
   theme?: string;
   character?: string;
 };
-
-export type PuzzleData = {
-  id: string;
-  name: string;
-  difficulty: string;
-  width: number;
-  height: number;
-  player: Position;
-  walls: Position[];
-  blocks: { x: number; y: number; color: string }[];
-  targets: { x: number; y: number; color: string }[];
-  portals?: PuzzlePortal[];
-  playerMoves?: string[];
-  par?: number;
-  splashMovesCount?: number;
-};
-

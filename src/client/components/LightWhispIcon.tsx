@@ -7,7 +7,7 @@ export type LightWhispIconProps = {
 };
 
 /**
- * Universal Currency Icon for Light Whisps.
+ * Light Whisp flame icon (used for the legacy Whisp-holder badges).
  * Renders an ethereal, luminous flame/wisp with radiating energy, specular inner core,
  * and orbital sparkle light particles.
  */

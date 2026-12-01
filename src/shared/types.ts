@@ -52,6 +52,8 @@ export type Puzzle = {
   theme?: string;
   character?: string;
   postId?: string;
+  /** Daily difficulty out of 10 (15x15 generator dailies). */
+  difficultyLevel?: number;
 };
 
 export type DailyFormatVersion = 'v1_two_tier' | 'v2_six_tier' | 'single_daily';
@@ -71,7 +73,6 @@ export type DailyTier = DailyTierKey | 'standard';
 export type DailyTierInfo = {
   tier: DailyTier;
   tierLevel?: DailyDifficultyTier | undefined;
-  shardsReward?: number | undefined;
   puzzleId: string;
   name: string;
   par?: number | undefined;
@@ -136,27 +137,6 @@ export type GeneratedPuzzle = {
 };
 
 /**
- * Puzzle statistics
- */
-export type PuzzleStats = {
-  totalAttempts: number;
-  totalCompletions: number;
-  averageScore: number;
-  bestScore: number;
-};
-
-/**
- * User puzzle progress
- */
-export type UserPuzzleProgress = {
-  puzzleId: string;
-  attempts: number;
-  completed: boolean;
-  bestScore: number;
-  lastAttemptedAt: number;
-};
-
-/**
  * Tutorial page structure for How To guide
  */
 export type TutorialPage = {
@@ -192,6 +172,7 @@ export type AnalyticsEventName =
   | 'game_start'
   | 'game_solve_completed'
   | 'game_undo_used'
+  | 'game_solution_viewed'
   | 'game_reset_used'
   | 'maker_auto_generate'
   | 'maker_puzzle_playtested'
@@ -224,173 +205,3 @@ export type AnalyticsDashboardData = {
   dauHistory: DailyActiveUserPoint[];
   lastUpdated: number;
 };
-
-export type WeeklyChallengePhase = 'active' | 'finalized';
-
-export type WeeklyLeaderboardEntry = {
-  rank: number;
-  puzzleId: string;
-  puzzleName: string;
-  author: string;
-  difficultyScore: number;
-  attempts: number;
-  solves: number;
-  solveRate: number;
-  par: number;
-  blocksCount: number;
-  portalsCount: number;
-  potentialReward: number;
-  createdAt?: number;
-};
-
-export type WeeklyWinnerAward = {
-  weekId: string;
-  rank: 1 | 2 | 3;
-  puzzleId: string;
-  puzzleName: string;
-  shardReward: number;
-  difficultyScore: number;
-  dateAwarded: string;
-  claimed?: boolean;
-};
-
-export type PlayerWeeklyAwardsSummary = {
-  totalAwards: number;
-  trophies: {
-    firstPlace: number;
-    secondPlace: number;
-    thirdPlace: number;
-  };
-  totalShardsEarned: number;
-  history: WeeklyWinnerAward[];
-};
-
-export type WeeklyPublishStatus = {
-  canPublish: boolean;
-  publishedPuzzleId?: string;
-  resetsAt: number;
-  currentWeekId: string;
-  nextWeekId: string;
-};
-
-export type WeeklyChallengeData = {
-  weekId: string;
-  nextWeekId: string;
-  phase: WeeklyChallengePhase;
-  startTime: number;
-  endTime: number;
-  timeRemainingMs: number;
-  leaderboard: WeeklyLeaderboardEntry[];
-  totalEntries: number;
-  userEntry?: WeeklyLeaderboardEntry | null;
-  userNextWeekEntry?: {
-    puzzleId: string;
-    puzzleName: string;
-  } | null;
-  hasPublishedThisWeek: boolean;
-};
-
-export type SlideMatchDifficulty = 'easy' | 'medium' | 'hard';
-
-export type SlideMatchMove = {
-  blockId: string;
-  dir: PortalDirection;
-};
-
-export type SlideMatchPuzzle = {
-  id: string;
-  name?: string;
-  title?: string;
-  description?: string;
-  difficulty: SlideMatchDifficulty;
-  width: number;
-  height: number;
-  walls: Position[];
-  blocks: PuzzleBlock[];
-  targets: PuzzleTarget[];
-  portals?: PuzzlePortal[];
-  par?: number;
-  solutionMoves?: SlideMatchMove[];
-  createdAt?: number;
-  author?: string;
-};
-
-export type SlideMatchProgress = {
-  completedIds: string[];
-  stars: Record<string, number>;
-  bestSlides: Record<string, number>;
-};
-
-export type SlideMatchCampaignData = {
-  puzzles: SlideMatchPuzzle[];
-  completedIds: string[];
-  stars: Record<string, number>;
-  bestSlides: Record<string, number>;
-};
-
-export type SlideMatchEndlessStats = {
-  highScore: number;
-  highestStage: number;
-  totalRuns: number;
-  totalPuzzlesSolved: number;
-  lastRewardDate?: string;
-  dailyRewardAvailable?: boolean;
-};
-
-export type SlideMatchEndlessRecordResult = {
-  isNewHighScore: boolean;
-  isNewHighestStage: boolean;
-  shardsEarned: number;
-  dailyRewardGranted?: boolean;
-  dailyRewardAlreadyClaimed?: boolean;
-  stats: SlideMatchEndlessStats;
-};
-
-export type SlideMatchGameMode = 'speed-rush' | 'free-play';
-
-export type SlideMatchLeaderboardEntry = {
-  rank: number;
-  username: string;
-  score: number;
-  highestStage: number;
-  timestamp: number;
-};
-
-export type SlideMatchLeaderboardData = {
-  entries: SlideMatchLeaderboardEntry[];
-  userEntry?: SlideMatchLeaderboardEntry | null;
-  totalAttempts: number;
-};
-
-export type SurveyOption = {
-  id: string;
-  text: string;
-};
-
-export type SurveyPostData = {
-  id: string;
-  postId?: string;
-  title: string;
-  description?: string;
-  options: SurveyOption[];
-  allowMultiple: boolean;
-  createdAt: string;
-  author: string;
-  totalVoters: number;
-};
-
-export type SurveyOptionResult = {
-  id: string;
-  text: string;
-  count: number;
-  percentage: number;
-};
-
-export type SurveyResultsData = {
-  survey: SurveyPostData;
-  results: SurveyOptionResult[];
-  totalVoters: number;
-  userVotedOptionIds?: string[];
-  hasVoted: boolean;
-};
-

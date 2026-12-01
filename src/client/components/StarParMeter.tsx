@@ -28,7 +28,7 @@ export const StarParMeter = ({
     case 3:
       starConfig = {
         tier: 'Gold',
-        title: 'Gold: Par Master (+3 Whisps)',
+        title: 'Gold: Par Master',
         textColor: 'text-emerald-400',
         starColor: 'text-amber-400 drop-shadow-[0_0_8px_rgba(251,191,36,0.75)]',
         bonus: '+3',
@@ -37,7 +37,7 @@ export const StarParMeter = ({
     case 2:
       starConfig = {
         tier: 'Silver',
-        title: 'Silver: Great Efficiency (+2 Whisps)',
+        title: 'Silver: Great Efficiency',
         textColor: 'text-cyan-300',
         starColor: 'text-slate-200 drop-shadow-[0_0_6px_rgba(203,213,225,0.5)]',
         bonus: '+2',
@@ -47,7 +47,7 @@ export const StarParMeter = ({
     default:
       starConfig = {
         tier: 'Bronze',
-        title: 'Bronze: Cleared (+1 Whisp)',
+        title: 'Bronze: Cleared',
         textColor: 'text-amber-600',
         starColor: 'text-amber-600',
         bonus: '+1',

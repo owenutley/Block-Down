@@ -67,8 +67,7 @@ test('Should finalize past daily leaderboards and award top 3 podium wins', asyn
   expect(isFinalized).toBe('true');
 });
 
-test('Should finalize 6-tier daily post and award scaled whisps and podium medals across all tiers', async () => {
-  const { getUserCurrency } = await import('./progress');
+test('Should finalize 6-tier daily post and award podium medals across all tiers', async () => {
   const pastDateObj = new Date();
   pastDateObj.setDate(pastDateObj.getDate() - 2);
   const pastDate = pastDateObj.toISOString().split('T')[0] || '';
@@ -104,17 +103,13 @@ test('Should finalize 6-tier daily post and award scaled whisps and podium medal
 
   await finalizePreviousDailyLeaderboards();
 
-  // Tier 1 Gold: 1st place podium + 60 Whisps
+  // Tier 1 Gold: 1st place podium
   const t1Podium = await getUserPodiums('solver_t1_gold');
-  const t1Currency = await getUserCurrency('solver_t1_gold');
   expect(t1Podium.firstPlace).toBe(1);
-  expect(t1Currency).toBe(60);
 
-  // Tier 6 Gold: 1st place podium + 250 Whisps
+  // Tier 6 Gold: 1st place podium
   const t6Podium = await getUserPodiums('solver_t6_gold');
-  const t6Currency = await getUserCurrency('solver_t6_gold');
   expect(t6Podium.firstPlace).toBe(1);
-  expect(t6Currency).toBe(250);
 
   // Check generated comment structure
   expect(submittedCommentText).toContain('Official Daily Puzzle #165 Winners!');

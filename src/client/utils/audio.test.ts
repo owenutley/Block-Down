@@ -9,9 +9,6 @@ import {
   playWinMelody,
   playPortalSound,
   playThudSound,
-  playWhispGlideSound,
-  playMonumentHarmonic,
-  playBoundaryWarningSound,
 } from './audio';
 
 describe('Audio Synthesizer Utilities', () => {
@@ -46,12 +43,6 @@ describe('Audio Synthesizer Utilities', () => {
       playWinMelody();
       playPortalSound();
       playThudSound();
-      playWhispGlideSound();
-      playMonumentHarmonic('daily');
-      playMonumentHarmonic('archive');
-      playMonumentHarmonic('tuning');
-      playMonumentHarmonic('hearth');
-      playBoundaryWarningSound();
     }).not.toThrow();
   });
 
@@ -69,9 +60,6 @@ describe('Audio Synthesizer Utilities', () => {
       playMatchSound(6);
       playUnmatchSound();
       playWinMelody();
-      playWhispGlideSound();
-      playMonumentHarmonic('daily');
-      playBoundaryWarningSound();
     }).not.toThrow();
   });
 });

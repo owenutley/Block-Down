@@ -3,37 +3,15 @@ import { PREVIEW_DATA_URL } from './previewAsset';
 import {
   assignDailyPuzzle,
   getDailyPuzzle,
-  ensureDailyEasyPuzzle,
   ensureDailyStandardPuzzle,
   getPuzzle,
   getProperDateFromPuzzleId,
   getLeaderboard,
   KEYS,
 } from './puzzle';
-import { awardPodiumFinish, addUserCurrency } from './progress';
-import { DIFFICULTY_TIERS } from '../../shared/difficultyTiers';
+import { awardPodiumFinish } from './progress';
+import { DIFFICULTY_TIERS, dailyDifficultyToTier, getWeeklyDailyDifficulty } from '../../shared/difficultyTiers';
 import { DailyDifficultyTier } from '../../shared/types';
-
-/**
- * Calculates difficulty-scaled Light Whisps reward bonus for podium winners.
- * 1st place: 60 (Tier 1) to 250 (Tier 6)
- * 2nd place: ~60% of 1st place
- * 3rd place: ~30% of 1st place
- */
-export const getPodiumWhispsReward = (tierLevel: number, place: 1 | 2 | 3): number => {
-  const baseRewardByTier: Record<number, number> = {
-    1: 60,   // Very Easy
-    2: 80,   // Easy / Warm-Up
-    3: 120,  // Medium / Standard
-    4: 160,  // Hard
-    5: 200,  // Very Hard
-    6: 250,  // Extreme
-  };
-  const firstPlaceReward = baseRewardByTier[tierLevel] || 120;
-  if (place === 1) return firstPlaceReward;
-  if (place === 2) return Math.round(firstPlaceReward * 0.6);
-  return Math.round(firstPlaceReward * 0.3);
-};
 
 /**
  * Redis key for tracking daily puzzle counter
@@ -43,7 +21,7 @@ const SHARE_IMAGE_CACHE_KEY = 'post_share_image_url_v2';
 
 /**
  * Finalize previous daily puzzle leaderboards (24h after post),
- * award top 3 podium wins and scaled Light Whisps across all active difficulty tiers,
+ * award top 3 podium finishes across all active difficulty tiers,
  * and post a comprehensive official winner summary comment.
  */
 export const finalizePreviousDailyLeaderboards = async (): Promise<void> => {
@@ -168,17 +146,10 @@ export const finalizePreviousDailyLeaderboards = async (): Promise<void> => {
               const place = (idx + 1) as 1 | 2 | 3;
               const username = entry.username.startsWith('u/') ? entry.username : `u/${entry.username}`;
               const rawUsername = entry.username.replace(/^u\//, '');
-              const whisps = getPodiumWhispsReward(target.tierLevel, place);
-
               // Award podium finish medal stats to player profile
               await awardPodiumFinish(rawUsername, place);
 
-              // Award bonus Light Whisps currency to player account
-              if (whisps > 0) {
-                await addUserCurrency(rawUsername, whisps);
-              }
-
-              return `• ${medalIcons[idx]}: ${username} — ${entry.score} pushes, ${entry.moveCount} steps (${formatTime(entry.solveTime)}) (+${whisps} Whisps)`;
+              return `• ${medalIcons[idx]}: ${username} — ${entry.score} pushes, ${entry.moveCount} steps (${formatTime(entry.solveTime)})`;
             })
           );
           sectionContent = lines.join('\n\n');
@@ -281,15 +252,14 @@ export const createDailyPost = async (puzzleId?: string, date?: string) => {
   // Get and increment the daily puzzle counter
   const dailyPuzzleNumber = await incrementDailyPuzzleCounter();
 
-  // Randomly select Tier 2, 3, 4, or 5 for today's single daily puzzle
-  // Tier 2 & 3 -> Medium, Tier 4 & 5 -> Hard
-  const DAILY_TIER_POOL: DailyDifficultyTier[] = [2, 3, 4, 5];
-  const chosenTier = DAILY_TIER_POOL[Math.floor(Math.random() * DAILY_TIER_POOL.length)]!;
-  const difficultyLabel: 'Medium' | 'Hard' = (chosenTier === 2 || chosenTier === 3) ? 'Medium' : 'Hard';
-  const difficultyLower: 'medium' | 'hard' = (chosenTier === 2 || chosenTier === 3) ? 'medium' : 'hard';
+  // Weekly rhythm (out of 10): easier early in the week, hardest on Saturday.
+  const difficulty10 = getWeeklyDailyDifficulty(targetDate);
+  const chosenTier: DailyDifficultyTier = dailyDifficultyToTier(difficulty10);
+  const difficultyLabel = `${difficulty10}/10`;
+  const difficultyLower: 'medium' | 'hard' = chosenTier <= 3 ? 'medium' : 'hard';
 
   // Automatically ensure standard challenge puzzle exists (procedural generation if not found)
-  const standardPuzzle = await ensureDailyStandardPuzzle(targetDate, dailyPuzzleNumber, chosenTier);
+  const standardPuzzle = await ensureDailyStandardPuzzle(targetDate, dailyPuzzleNumber);
   await assignDailyPuzzle(standardPuzzle.id, targetDate);
 
   const shareImageUrl = await getOrUploadShareImageUrl();
@@ -335,136 +305,6 @@ export const createDailyPost = async (puzzleId?: string, date?: string) => {
 };
 
 export const createPost = createDailyPost;
-
-/**
- * Create a custom user puzzle post on Reddit immediately
- */
-export const createUserPuzzlePost = async (puzzleId: string, puzzleName: string) => {
-  const shareImageUrl = await getOrUploadShareImageUrl();
-  const title = puzzleName && puzzleName.trim() ? puzzleName.trim() : 'Custom Block Down Puzzle';
-  const subredditName = context.subredditName;
-
-  // Submit strictly as USER
-  const post = await reddit.submitCustomPost({
-    title,
-    subredditName,
-    runAs: 'USER',
-    userGeneratedContent: {
-      text: title,
-    },
-    styles: shareImageUrl ? { shareImageUrl } : undefined,
-  });
-
-  if (post?.id) {
-    try {
-      await reddit.approve(post.id);
-    } catch (err) {
-      console.warn('Post approval skipped or failed:', err);
-    }
-
-    // Try applying flair safely if template exists on subreddit
-    if (subredditName) {
-      try {
-        await reddit.setPostFlair({
-          subredditName,
-          postId: post.id,
-          text: 'Player Challenge',
-        });
-      } catch (flairErr) {
-        console.warn('Could not apply "Player Challenge" post flair:', flairErr);
-      }
-    }
-
-    const rawId = post.id.replace(/^t3_/, '');
-    await redis.set(`post_puzzle:${post.id}`, puzzleId);
-    await redis.set(`post_puzzle:t3_${rawId}`, puzzleId);
-    await redis.set(`post_puzzle:${rawId}`, puzzleId);
-    await redis.set(`puzzle_post:${puzzleId}`, post.id);
-
-    try {
-      const scoresComment = await reddit.submitComment({
-        id: post.id,
-        text: `🏆 **--SCORES--**\n\nShare your level completion scores and step orders below!`,
-      });
-      if (scoresComment) {
-        await scoresComment.distinguish(true);
-        await redis.set(`post_scores_comment:${post.id}`, scoresComment.id);
-      }
-    } catch (err) {
-      console.warn('Failed to submit --SCORES-- comment on custom puzzle post:', err);
-    }
-  }
-
-  return post;
-};
-
-/**
- * Rebuild post mappings dynamically for up to 100 recent daily posts
- */
-export const syncDailyPostsWithPuzzles = async (): Promise<{ success: boolean; syncedCount: number }> => {
-  const { subredditName } = context;
-  if (!subredditName) {
-    throw new Error('No subreddit context');
-  }
-
-  const postsListing = await reddit.getNewPosts({
-    subredditName,
-    limit: 100,
-  });
-  const posts = await postsListing.all();
-
-  let syncedCount = 0;
-  const seenPuzzles = new Set<string>();
-
-  for (const post of posts) {
-    if (!post.title) continue;
-
-    const match = post.title.match(/Daily Puzzle #(\d+)/i);
-    if (!match) continue;
-
-    const numStr = match[1];
-    if (!numStr) continue;
-
-    const dateObj = typeof post.createdAt === 'object' ? post.createdAt : new Date(post.createdAt);
-    const postDate = dateObj.toISOString().split('T')[0];
-    if (!postDate) continue;
-
-    // Always record the general mapping indexes
-    await redis.set(`date_post:${postDate}`, post.id);
-    await redis.set(`post_number:${post.id}`, numStr);
-    await redis.set(`number_post:${numStr}`, post.id);
-
-    // Check if this post already has a stored puzzle mapping (e.g. repeated daily puzzle)
-    let puzzleId = await redis.get(`post_puzzle:${post.id}`);
-    if (!puzzleId) {
-      puzzleId = `daily-${postDate}`;
-    }
-    let puzzle = await getPuzzle(puzzleId);
-    if (!puzzle) {
-      const parsedNum = parseInt(numStr, 10);
-      puzzle = await ensureDailyStandardPuzzle(postDate, isNaN(parsedNum) ? undefined : parsedNum);
-      puzzleId = puzzle.id;
-    }
-    if (puzzle) {
-      await redis.set(`post_puzzle:${post.id}`, puzzleId);
-      // Since posts are ordered newest to oldest, the first post encountered is the most recent
-      if (!seenPuzzles.has(puzzleId)) {
-        await redis.set(`puzzle_post:${puzzleId}`, post.id);
-        seenPuzzles.add(puzzleId);
-      }
-      await assignDailyPuzzle(puzzleId, postDate);
-      try {
-        const easyPuzzle = await ensureDailyEasyPuzzle(postDate, parseInt(numStr, 10));
-        await redis.set(`post_puzzle_easy:${post.id}`, easyPuzzle.id);
-      } catch (err) {
-        console.error('Failed to sync easy puzzle for post:', err);
-      }
-    }
-    syncedCount++;
-  }
-
-  return { success: true, syncedCount };
-};
 
 /**
  * Look up the Reddit post ID corresponding to a given puzzle ID or puzzle number.
@@ -570,86 +410,3 @@ export const getPostIdForPuzzle = async (
 
   return null;
 };
-
-/**
- * Creates a Reddit post directly advertising the Slide Match Endless Runner gameplay
- */
-export const createSlideMatchPost = async (stageId?: string) => {
-  const shareImageUrl = await getOrUploadShareImageUrl();
-  const title = 'Slide Match';
-  const post = await reddit.submitCustomPost({
-    title,
-    styles: shareImageUrl ? { shareImageUrl } : undefined,
-  });
-
-  if (post?.id) {
-    await redis.set(`slidematch_post:${post.id}`, 'true');
-    if (stageId) {
-      await redis.set(`post_slidematch_stage:${post.id}`, stageId);
-      await redis.set(`slidematch_stage_post:${stageId}`, post.id);
-    }
-    try {
-      await reddit.approve(post.id);
-    } catch (err) {
-      console.warn('Post approval notice:', err);
-    }
-
-    try {
-      const comment = await reddit.submitComment({
-        id: post.id,
-        text: `**SLIDE MATCH: ENDLESS SPEED RUNNER**\n\nHow far can you push your puzzle instincts before the clock hits zero?\n\n• **30-Second Limit**: Solve each sliding block puzzle before time runs out!\n• **Procedural Stages**: Endless progressive challenges starting simple and getting progressively deeper.\n• **Light Whisps & Rewards**: Collect Light Whisps for every single stage cleared.\n\nDrop your highest stage and best high scores in the replies!`,
-      });
-      if (comment) {
-        await comment.distinguish(true);
-        await redis.set(`post_scores_comment:${post.id}`, comment.id);
-      }
-    } catch (err) {
-      console.error('Failed to submit comment on slide match post:', err);
-    }
-  }
-
-  return post;
-};
-
-/**
- * Creates the Main Game Screen (Open World Void) post on Reddit
- */
-export const createMainGamePost = async (customTitle?: string) => {
-  const shareImageUrl = await getOrUploadShareImageUrl();
-  const title = customTitle?.trim() || 'Block Down';
-  const post = await reddit.submitCustomPost({
-    title,
-    styles: shareImageUrl ? { shareImageUrl } : undefined,
-  });
-
-  if (post?.id) {
-    const rawPostId = post.id.replace(/^t3_/, '');
-    await redis.set(`main_game_post:${post.id}`, 'true');
-    await redis.set(`main_game_post:t3_${rawPostId}`, 'true');
-    await redis.set(`main_game_post:${rawPostId}`, 'true');
-    await redis.set('active_main_game_post_id', post.id);
-    await redis.set(`post_format_version:${post.id}`, 'main_game');
-
-    try {
-      await reddit.approve(post.id);
-    } catch (err) {
-      console.warn('Post approval notice:', err);
-    }
-
-    try {
-      const comment = await reddit.submitComment({
-        id: post.id,
-        text: `🌌 **WELCOME TO BLOCK DOWN**\n\nStep into the void. Explore the open expanse and uncover the mysteries within.\n\nDrop your thoughts and feedback below!`,
-      });
-      if (comment) {
-        await comment.distinguish(true);
-      }
-    } catch (err) {
-      console.error('Failed to submit comment on main game post:', err);
-    }
-  }
-
-  return post;
-};
-
-

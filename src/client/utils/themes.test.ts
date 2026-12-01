@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { THEMES, ALL_SHAPE_IDS, DEFAULT_THEME_CONFIGS } from '../../shared/themes';
-import { THEME_COLOR_PALETTES } from '../components/ThemeBoardRenderer';
+import { THEME_COLOR_PALETTES } from '../components/themeStyles';
 
 describe('Themes and Shapes Configuration', () => {
   it('should have an entry in DEFAULT_THEME_CONFIGS for every theme in THEMES', () => {

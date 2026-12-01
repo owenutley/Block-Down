@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, type TouchEvent } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { LevelConfig, GameDifficulty, Position, BlockData } from '../types';
 import { playBlockPushSound, playSlideSound, playPortalSound, playThudSound, playMatchSound, playUnmatchSound, playWinMelody, playUndoSound } from '../utils/audio';
 import { calculateParPushes, calculateStars, getNextPosWithPortalsDetails, dirToVector, formatBlockPushEmojis } from '../utils/puzzle';
@@ -6,8 +6,11 @@ import { showToast, canRunAsUser } from '@devvit/web/client';
 import { trpc } from '../trpc';
 import { trackClientEvent } from '../utils/analytics';
 import { ThemeId, ThemeConfig, getBaseThemeId, Theme, THEMES, GameCharacter } from '../../shared/themes';
-import { ThemeBoardRenderer, THEME_STYLES } from './ThemeBoardRenderer';
-import { type DuckFacing } from './duckSprites';
+import { THEME_STYLES } from './themeStyles';
+import { IsometricBoard25D } from './IsometricBoard25D';
+import { SentinelCharacter, type SentinelFacing } from './SentinelCharacter';
+import { PIXEL_CRYSTAL_BLOCKS, PIXEL_FLOOR_TILE } from './pixelArt25DSprites';
+import { PixelSprite } from './PixelSprite';
 import { TrailId, Trail, TRAILS } from '../../shared/trails';
 import { TutorialModal } from './TutorialModal';
 import { SettingsModal } from './SettingsModal';
@@ -15,7 +18,8 @@ import { ScoreCardModal } from './ScoreCardModal';
 import { WelcomeModal } from './WelcomeModal';
 import { MiniTutorialModal } from './MiniTutorialModal';
 import { PuzzleShape } from './PuzzleShape';
-import { LightWhispIcon } from './LightWhispIcon';
+import { LegacyBadge } from './LegacyBadge';
+import type { LegacyAward, LegacyRankId } from '../../shared/legacyAward';
 import { cn } from '../utils';
 import { DailyTier, DailyTierInfo, DailyFormatVersion } from '../../shared/types';
 import { DifficultyBadge } from './DifficultyBadge';
@@ -25,15 +29,9 @@ import { SplashLoader } from './SplashLoader';
 import { StarParMeter } from './StarParMeter';
 import { getShowCoordinates } from '../utils/boardCoordinates';
 
-const formatCompactCurrency = (amount: number): string => {
-  if (amount >= 1000000) {
-    return `${(amount / 1000000).toFixed(1).replace(/\.0$/, '')}M`;
-  }
-  if (amount >= 10000) {
-    return `${(amount / 1000).toFixed(1).replace(/\.0$/, '')}k`;
-  }
-  return amount.toLocaleString();
-};
+type MoveDir = 'Up' | 'Down' | 'Left' | 'Right';
+const toMoveDir = (d: Position): MoveDir =>
+  d.y < 0 ? 'Up' : d.y > 0 ? 'Down' : d.x < 0 ? 'Left' : 'Right';
 
 export const GameBoard = ({
   levelConfig,
@@ -48,7 +46,6 @@ export const GameBoard = ({
   puzzleNumber,
   title,
   puzzleId,
-  refreshCurrency,
   activeTheme = 'neon',
   themeConfig,
   activeThemeStyle,
@@ -64,7 +61,6 @@ export const GameBoard = ({
   trails = TRAILS,
   onEquipTrail,
   streak = 0,
-  currency = 0,
   isCampaign = false,
   dailyTier,
   dailyFormat = 'v1_two_tier',
@@ -72,7 +68,6 @@ export const GameBoard = ({
   allTiersData,
   onSwitchDailyTier,
   onPlayMainDaily,
-  hasClaimedDailyShareReward,
   isStoryMode = false,
   storyChapter,
   storyChamber,
@@ -91,7 +86,6 @@ export const GameBoard = ({
   puzzleNumber?: number | undefined;
   title?: string | undefined;
   puzzleId?: string | undefined;
-  refreshCurrency?: (() => void) | undefined;
   activeTheme?: ThemeId;
   themeConfig?: ThemeConfig | undefined;
   activeThemeStyle?: Theme | undefined;
@@ -107,14 +101,12 @@ export const GameBoard = ({
   trails?: Trail[] | undefined;
   onEquipTrail?: ((trailId: TrailId) => Promise<unknown> | undefined) | undefined;
   streak?: number;
-  currency?: number;
   dailyTier?: DailyTier | undefined;
   dailyFormat?: DailyFormatVersion | undefined;
   tiersData?: { easy: DailyTierInfo; standard: DailyTierInfo } | null | undefined;
   allTiersData?: DailyTierInfo[] | undefined;
   onSwitchDailyTier?: ((tier: DailyTier) => void) | undefined;
   onPlayMainDaily?: (() => void) | undefined;
-  hasClaimedDailyShareReward?: boolean | undefined;
   isStoryMode?: boolean | undefined;
   storyChapter?: number | undefined;
   storyChamber?: number | undefined;
@@ -122,22 +114,12 @@ export const GameBoard = ({
 }) => {
   const [playerPos, setPlayerPos] = useState<Position>(levelConfig.startPos);
   const [blockPositions, setBlockPositions] = useState<BlockData[]>(levelConfig.blocks);
-  const [claimedShareRewardToday, setClaimedShareRewardToday] = useState<boolean>(hasClaimedDailyShareReward || false);
   const [showCoordinates, setShowCoordinates] = useState<boolean>(() => getShowCoordinates());
   const [isDoorUnlocked, setIsDoorUnlocked] = useState(false);
-  const [duckFacing, setDuckFacing] = useState<DuckFacing>('down');
+  const [playerFacing, setPlayerFacing] = useState<SentinelFacing>('down');
   const [isPlayerMoving, setIsPlayerMoving] = useState<boolean>(false);
   const walkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
-    if (hasClaimedDailyShareReward !== undefined) {
-      setClaimedShareRewardToday(hasClaimedDailyShareReward);
-    } else {
-      trpc.progress.hasClaimedShareReward.query()
-        .then((claimed) => setClaimedShareRewardToday(claimed))
-        .catch(() => {});
-    }
-  }, [hasClaimedDailyShareReward]);
   
   const getDisplayTitle = () => {
     if (isStoryMode && storyChapter && storyChamber) {
@@ -182,10 +164,16 @@ export const GameBoard = ({
     difficulty !== 'tutorial';
 
   const par = calculateParPushes(levelConfig);
-  const [history, setHistory] = useState<{ playerPos: Position; blockPositions: BlockData[]; pushCount: number; blockPushHistory: string[] }[]>([]);
+  const [history, setHistory] = useState<{ playerPos: Position; blockPositions: BlockData[]; pushCount: number; blockPushHistory: string[]; dir: MoveDir }[]>([]);
+  // Solution replay ("show solution" / "watch best solution")
+  const [solutionReplay, setSolutionReplay] = useState<string[] | null>(null);
+  const [solutionRevealed, setSolutionRevealed] = useState(false);
+  const [confirmGiveUp, setConfirmGiveUp] = useState(false);
+  const [loadingSolution, setLoadingSolution] = useState(false);
   const [blockPushHistory, setBlockPushHistory] = useState<string[]>([]);
   const [isPostingScore, setIsPostingScore] = useState(false);
   const [scorePosted, setScorePosted] = useState(false);
+  const [scoreComment, setScoreComment] = useState('');
   const [pushCount, setPushCount] = useState(0);
   const [lastAction, setLastAction] = useState<'push' | 'undo' | 'reset' | 'load' | 'move' | 'teleport'>('load');
   const [solveTime, setSolveTime] = useState<number | null>(null);
@@ -209,18 +197,17 @@ export const GameBoard = ({
     setCurrentTrail(activeTrail);
   }, [activeTrail]);
   const [_stats, setStats] = useState<{ totalAttempts: number; totalCompletions: number; averageScore: number; bestScore: number; bestTime?: number; bestMoves?: number } | null>(null);
-  const [rewardedAmount, setRewardedAmount] = useState<number | null>(null);
+  const [legacyAward, setLegacyAward] = useState<LegacyAward | null>(null);
   const [alreadyCompleted, setAlreadyCompleted] = useState<boolean>(false);
   const [stars, setStars] = useState<number>(3);
   const [username, setUsername] = useState<string | undefined>(undefined);
   const [streakInfo, setStreakInfo] = useState<{
     currentStreak: number;
     maxStreak: number;
-    streakBonus?: number | undefined;
     milestoneText?: string | undefined;
   } | null>(null);
 
-  const [shakeLevel, setShakeLevel] = useState<'none' | 'sm' | 'md'>('none');
+  const [_shakeLevel, setShakeLevel] = useState<'none' | 'sm' | 'md'>('none');
   const [showTutorial, setShowTutorial] = useState(false);
   const [showScoreCard, setShowScoreCard] = useState(false);
 
@@ -246,11 +233,10 @@ export const GameBoard = ({
       const res = await trpc.subreddit.subscribe.mutate();
       if (res?.success) {
         showToast({
-          text: 'Subscribed! Retro Arcade theme and character unlocked!',
+          text: "Joined! You'll see each new daily puzzle in your feed.",
           appearance: 'success',
         });
         setIsSubscribed(true);
-        refreshCurrency?.();
       }
     } catch (err) {
       console.error('Failed to subscribe:', err);
@@ -267,6 +253,15 @@ export const GameBoard = ({
     trpc.init.get.query()
       .then(res => {
         if (res.username) setUsername(res.username);
+        if (res.legacyAward) {
+          setLegacyAward(res.legacyAward);
+          if (res.announceLegacyAward) {
+            showToast({
+              text: `Light Whisps are retired. Your ${res.legacyAward.whisps.toLocaleString()} Whisps earned you a permanent legacy badge!`,
+              appearance: 'success',
+            });
+          }
+        }
       })
       .catch(() => {});
   }, []);
@@ -297,7 +292,7 @@ export const GameBoard = ({
   const [autoplayIndex, setAutoplayIndex] = useState<number | null>(null);
 
   const [showLeaderboard, setShowLeaderboard] = useState(false);
-  const [leaderboardEntries, setLeaderboardEntries] = useState<{ username: string; score: number; solveTime: number; moveCount: number }[]>([]);
+  const [leaderboardEntries, setLeaderboardEntries] = useState<{ username: string; score: number; solveTime: number; moveCount: number; legacyRank?: LegacyRankId | null }[]>([]);
   const [loadingLeaderboard, setLoadingLeaderboard] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
 
@@ -341,7 +336,6 @@ export const GameBoard = ({
     startTimeRef.current = Date.now();
     setIsPuzzleSolved(false);
     setIsWon(false);
-    setRewardedAmount(null);
     setAutoplayIndex(null);
     setShakeLevel('none');
     setLastAction('load');
@@ -361,16 +355,10 @@ export const GameBoard = ({
     trackClientEvent('game_start');
     if (puzzleId) {
       trpc.puzzle.recordAttempt.mutate({ puzzleId })
-        .then((res) => {
-          if (res.startBonus && res.startBonus > 0) {
-            showToast({ text: `Daily Challenge Started! +${res.startBonus} Light Whisps` });
-          }
-        })
         .catch(err => console.error('Failed to record attempt:', err));
     }
   }, [puzzleId]);
 
-  const touchStartPos = useRef<{ x: number; y: number } | null>(null);
   // Keep track of previous player and block positions across moves
   const prevPlayerPos = useRef<Position>(levelConfig.startPos);
   const prevBlockPositions = useRef<BlockData[]>(levelConfig.blocks);
@@ -407,6 +395,12 @@ export const GameBoard = ({
       );
     });
 
+    if (allBlocksInPlace && solutionReplay) {
+      // Watching the solution: show the solved board, but don't record or celebrate.
+      setIsPuzzleSolved(true);
+      return;
+    }
+
     if (allBlocksInPlace) {
       if (!isPuzzleSolved) {
         setIsPuzzleSolved(true);
@@ -429,14 +423,12 @@ export const GameBoard = ({
         if (puzzleId) {
           trpc.puzzle.recordCompletion.mutate({
             puzzleId,
-            score: pushCount,
+            moves: history.map((h) => h.dir),
             solveTime: timeElapsed,
-            moveCount: history.length,
-            stars: calculatedStars,
           })
           .then((res) => {
-            if (res.rewardedAmount !== undefined) {
-              setRewardedAmount(res.rewardedAmount);
+            if (res.solutionRevealed) {
+              showToast({ text: 'Solved! The solution was shown, so this one is not ranked.' });
             }
             if (res.streak) {
               setStreakInfo(res.streak);
@@ -444,11 +436,6 @@ export const GameBoard = ({
             if (res.username) {
               setUsername(res.username);
             }
-            if (res.unlockedStreakRewards && res.unlockedStreakRewards.length > 0) {
-              const rewardNames = res.unlockedStreakRewards.map((r: { id: string; name: string }) => r.name).join(', ');
-              showToast({ text: `🎉 Streak Milestone Unlocked: ${rewardNames}! Check your shop.`, appearance: 'success' });
-            }
-            refreshCurrency?.();
             setAlreadyCompleted(true);
 
             // Re-fetch leaderboard to include user's newly recorded completion score
@@ -475,7 +462,7 @@ export const GameBoard = ({
       setIsWon(false);
       setIsDoorUnlocked(false);
     }
-  }, [blockPositions, levelConfig, history.length, pushCount, isPuzzleSolved, onWin, par, puzzleId, refreshCurrency, isStoryMode]);
+  }, [blockPositions, levelConfig, history, pushCount, isPuzzleSolved, onWin, par, puzzleId, isStoryMode, solutionReplay]);
 
   const positionKey = (pos: Position) => `${pos.x},${pos.y}`;
   const wallSet = new Set(levelConfig.walls.map(positionKey));
@@ -514,13 +501,13 @@ export const GameBoard = ({
 
   const triggerDuckWalk = (direction: Position) => {
     if (direction.y < 0) {
-      setDuckFacing('forward');
+      setPlayerFacing('up');
     } else if (direction.y > 0) {
-      setDuckFacing('down');
+      setPlayerFacing('down');
     } else if (direction.x < 0) {
-      setDuckFacing('left');
+      setPlayerFacing('left');
     } else if (direction.x > 0) {
-      setDuckFacing('right-down');
+      setPlayerFacing('right');
     }
     setIsPlayerMoving(true);
     if (walkTimerRef.current !== null) {
@@ -613,7 +600,7 @@ export const GameBoard = ({
                   // Save pristine history snapshot before move/animation
                   const nextPushHistory = [...blockPushHistory, block.type];
                   setBlockPushHistory(nextPushHistory);
-                  setHistory(prev => [...prev, { playerPos, blockPositions, pushCount, blockPushHistory }]);
+                  setHistory(prev => [...prev, { playerPos, blockPositions, pushCount, blockPushHistory, dir: toMoveDir(direction) }]);
                   prevPlayerPos.current = playerPos;
                   prevBlockPositions.current = blockPositions;
                   setPlayerPos(exitPos);
@@ -699,7 +686,7 @@ export const GameBoard = ({
 
             // Simple player teleport without block push
             playPortalSound();
-            setHistory(prev => [...prev, { playerPos, blockPositions, pushCount, blockPushHistory }]);
+            setHistory(prev => [...prev, { playerPos, blockPositions, pushCount, blockPushHistory, dir: toMoveDir(direction) }]);
             setPlayerPos(exitPos);
             setLastAction('teleport');
             return;
@@ -749,7 +736,7 @@ export const GameBoard = ({
 
       const nextPushHistory = [...blockPushHistory, block.type];
       setBlockPushHistory(nextPushHistory);
-      setHistory(prev => [...prev, { playerPos, blockPositions, pushCount, blockPushHistory }]);
+      setHistory(prev => [...prev, { playerPos, blockPositions, pushCount, blockPushHistory, dir: toMoveDir(direction) }]);
       setPlayerPos(newPos);
       setPushCount(prev => prev + 1);
       setLastAction('push');
@@ -830,7 +817,7 @@ export const GameBoard = ({
     prevPlayerPos.current = playerPos;
     prevBlockPositions.current = blockPositions;
 
-    setHistory(prev => [...prev, { playerPos, blockPositions, pushCount, blockPushHistory }]);
+    setHistory(prev => [...prev, { playerPos, blockPositions, pushCount, blockPushHistory, dir: toMoveDir(direction) }]);
     setPlayerPos(newPos);
     setLastAction('move');
   };
@@ -840,16 +827,19 @@ export const GameBoard = ({
     movePlayerRef.current = movePlayer;
   });
 
-  // Autoplay handler logic
+  // Autoplay handler logic (moderator preview with 'P', or solution replay)
+  const autoplayMoves = solutionReplay ?? levelConfig.moves;
   useEffect(() => {
     if (autoplayIndex === null) return;
 
-    if (isPuzzleSolved || isWon || !levelConfig.moves || autoplayIndex >= levelConfig.moves.length) {
+    if (isPuzzleSolved || isWon || !autoplayMoves || autoplayIndex >= autoplayMoves.length) {
       setAutoplayIndex(null);
       return;
     }
+    // Wait for a slide/teleport animation to finish so no move is dropped.
+    if (isAnimating) return;
 
-    const move = levelConfig.moves[autoplayIndex];
+    const move = autoplayMoves[autoplayIndex];
     if (!move) return;
 
     let direction: Position | null = null;
@@ -860,16 +850,15 @@ export const GameBoard = ({
       case 'right': direction = { x: 1, y: 0 }; break;
     }
 
-    if (direction) {
-      movePlayerRef.current(direction);
-    }
-
     const timer = setTimeout(() => {
+      if (direction) {
+        movePlayerRef.current(direction);
+      }
       setAutoplayIndex((prev) => (prev !== null ? prev + 1 : null));
-    }, 500);
+    }, solutionReplay ? 190 : 500);
 
     return () => clearTimeout(timer);
-  }, [autoplayIndex, levelConfig.moves, isPuzzleSolved, isWon]);
+  }, [autoplayIndex, autoplayMoves, solutionReplay, isPuzzleSolved, isWon, isAnimating]);
 
   const keysDown = useRef(new Set<string>());
   const lastMoveTime = useRef<number>(0);
@@ -925,6 +914,8 @@ export const GameBoard = ({
   };
 
   const handleUndo = () => {
+    // During a solution replay the board isn't the player's own; use "Try it yourself" to reset.
+    if (solutionReplay) return;
     setAutoplayIndex(null);
     if (history.length === 0 || isWon || isAnimating) return;
     const targetState = history[history.length - 1];
@@ -946,6 +937,8 @@ export const GameBoard = ({
   const handleReset = () => {
     trackClientEvent('game_reset_used');
     setAutoplayIndex(null);
+    setSolutionReplay(null);
+    setConfirmGiveUp(false);
     clearAnimationTimers();
     setIsAnimating(false);
     prevPlayerPos.current = levelConfig.startPos;
@@ -960,13 +953,43 @@ export const GameBoard = ({
     startTimeRef.current = Date.now();
     setIsPuzzleSolved(false);
     setIsWon(false);
-    setRewardedAmount(null);
     setShakeLevel('none');
     setLastAction('reset');
     setIsPostingScore(false);
     setScorePosted(false);
   };
 
+
+  const startSolutionReplay = async () => {
+    if (!puzzleId || loadingSolution) return;
+    try {
+      setLoadingSolution(true);
+      const res = await trpc.puzzle.getSolution.mutate({ puzzleId });
+      if (!res.moves.length) {
+        showToast({ text: 'No stored solution for this puzzle.', appearance: 'neutral' });
+        return;
+      }
+      if (res.markedRevealed) setSolutionRevealed(true);
+      trackClientEvent('game_solution_viewed');
+      handleReset();
+      setSolutionReplay(res.moves);
+      setAutoplayIndex(0);
+    } catch (err) {
+      console.error('Failed to load solution:', err);
+      showToast({ text: 'Could not load the solution right now.', appearance: 'neutral' });
+    } finally {
+      setLoadingSolution(false);
+      setConfirmGiveUp(false);
+    }
+  };
+
+  const handleGiveUpClick = () => {
+    if (alreadyCompleted || solutionRevealed || confirmGiveUp) {
+      void startSolutionReplay();
+    } else {
+      setConfirmGiveUp(true);
+    }
+  };
 
   const handlePostScoreComment = async (e?: React.MouseEvent, userComment?: string) => {
     if (isPostingScore || scorePosted) return;
@@ -1006,19 +1029,10 @@ export const GameBoard = ({
 
       if (res.success) {
         setScorePosted(true);
-        setClaimedShareRewardToday(true);
-        if (res.shardsAwarded && res.shardsAwarded > 0) {
-          refreshCurrency?.();
-          showToast({
-            text: `Score posted in comments! +${res.shardsAwarded} Light Whisps earned!`,
-            appearance: 'success',
-          });
-        } else {
-          showToast({
-            text: 'Score posted in Reddit comments!',
-            appearance: 'success',
-          });
-        }
+        showToast({
+          text: 'Score posted in Reddit comments!',
+          appearance: 'success',
+        });
       } else {
         showToast({
           text: res.reason || 'Failed to post score comment.',
@@ -1115,65 +1129,6 @@ export const GameBoard = ({
     };
   }, [history, isWon, autoplayIndex, isModerator, levelConfig, showWelcomeModal, showInteractiveTutorial, showSettings, showLeaderboard, showTutorial, showScoreCard]);
 
-  const handleTouchStart = (e: TouchEvent) => {
-    if (autoplayIndex !== null || showWelcomeModal || showInteractiveTutorial || showSettings || showLeaderboard || showTutorial || showScoreCard || (isPuzzleSolved && !isStoryMode) || isWon) return;
-    const touch = e.touches[0];
-    if (touch) {
-      touchStartPos.current = { x: touch.clientX, y: touch.clientY };
-    }
-  };
-
-  const handleTouchMove = (e: TouchEvent) => {
-    if (e.cancelable) {
-      e.preventDefault();
-    }
-    if (autoplayIndex !== null || showWelcomeModal || showInteractiveTutorial || showSettings || showLeaderboard || showTutorial || showScoreCard || (isPuzzleSolved && !isStoryMode) || isWon) return;
-    if (!touchStartPos.current) return;
-
-    const touch = e.touches[0];
-    if (!touch) return;
-
-    const dx = touch.clientX - touchStartPos.current.x;
-    const dy = touch.clientY - touchStartPos.current.y;
-    const threshold = 50;
-
-    if (Math.abs(dx) > Math.abs(dy)) {
-      if (Math.abs(dx) > threshold) {
-        movePlayer({ x: dx > 0 ? 1 : -1, y: 0 });
-        touchStartPos.current = { x: touch.clientX, y: touch.clientY };
-      }
-    } else {
-      if (Math.abs(dy) > threshold) {
-        movePlayer({ x: 0, y: dy > 0 ? 1 : -1 });
-        touchStartPos.current = { x: touch.clientX, y: touch.clientY };
-      }
-    }
-  };
-
-  const handleTouchEnd = (e: TouchEvent) => {
-    if (autoplayIndex !== null || showWelcomeModal || showInteractiveTutorial || showSettings || showLeaderboard || showTutorial || showScoreCard || (isPuzzleSolved && !isStoryMode) || isWon) return;
-    if (!touchStartPos.current) return;
-
-    const touch = e.changedTouches[0];
-    if (touch) {
-      const dx = touch.clientX - touchStartPos.current.x;
-      const dy = touch.clientY - touchStartPos.current.y;
-      const threshold = 50;
-
-      if (Math.abs(dx) > Math.abs(dy)) {
-        if (Math.abs(dx) > threshold) {
-          movePlayer({ x: dx > 0 ? 1 : -1, y: 0 });
-        }
-      } else {
-        if (Math.abs(dy) > threshold) {
-          movePlayer({ x: 0, y: dy > 0 ? 1 : -1 });
-        }
-      }
-    }
-
-    touchStartPos.current = null;
-  };
-
   const handleCloseLeaderboard = () => {
     setShowLeaderboard(false);
     if (!isWon) {
@@ -1185,12 +1140,6 @@ export const GameBoard = ({
     setCurrentTheme(themeId);
     if (onEquipTheme) {
       await onEquipTheme(themeId);
-    } else {
-      try {
-        await trpc.shop.setActive.mutate({ themeId });
-      } catch (err) {
-        console.error('Failed to set active theme:', err);
-      }
     }
   };
 
@@ -1198,12 +1147,6 @@ export const GameBoard = ({
     setCurrentCharacter(charId);
     if (onEquipCharacter) {
       await onEquipCharacter(charId);
-    } else {
-      try {
-        await trpc.shop.setActiveCharacter.mutate({ characterId: charId });
-      } catch (err) {
-        console.error('Failed to set active character:', err);
-      }
     }
   };
 
@@ -1211,12 +1154,6 @@ export const GameBoard = ({
     setCurrentTrail(trailId);
     if (onEquipTrail) {
       await onEquipTrail(trailId);
-    } else {
-      try {
-        await trpc.shop.setActiveTrail.mutate({ trailId });
-      } catch (err) {
-        console.error('Failed to set active trail:', err);
-      }
     }
   };
 
@@ -1250,109 +1187,133 @@ export const GameBoard = ({
   return (
     <>
       {isWon ? (
-        <div className={`flex min-h-[100dvh] max-h-[100dvh] flex-col items-center justify-center ${styles.bgClass} px-3 sm:px-4 py-3 relative overflow-y-auto no-scrollbar`}>
-          {/* Floating Confetti Atmosphere */}
+        <div className="flex h-full flex-col items-center justify-center bg-[#060911] px-3 sm:px-4 py-3 relative overflow-y-auto no-scrollbar select-none">
+          {/* Pixel-Art Ambient Glow & Falling Crystal Motes */}
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background:
+                'radial-gradient(circle at 50% 35%, rgba(34,211,238,0.16) 0%, rgba(15,23,42,0.4) 45%, rgba(2,6,23,0.96) 85%)',
+            }}
+          />
           <div className="absolute inset-0 pointer-events-none overflow-hidden">
-            {Array.from({ length: 24 }).map((_, i) => (
+            {Array.from({ length: 20 }).map((_, i) => (
               <div
                 key={i}
-                className="absolute w-2 h-2 rounded-sm"
+                className="absolute w-2 h-2"
                 style={{
-                  left: `${(i * 4.2 + (i % 3) * 2)}%`,
+                  left: `${i * 4.9 + (i % 3) * 1.5}%`,
                   top: '-10px',
-                  backgroundColor: ['#38bdf8', '#fbbf24', '#a855f7', '#34d399', '#f43f5e', '#fb923c'][i % 6],
-                  animation: `confetti-fall-anim ${2.5 + (i % 4) * 0.5}s ease-in infinite`,
+                  backgroundColor: ['#22d3ee', '#fbbf24', '#38bdf8', '#34d399', '#f43f5e', '#c084fc'][i % 6],
+                  animation: `confetti-fall-anim ${2.6 + (i % 4) * 0.5}s linear infinite`,
                   animationDelay: `${(i % 6) * 0.4}s`,
                 }}
               />
             ))}
           </div>
 
-          <div className={`text-center ${styles.panelClass} p-4 sm:p-6 animate-float max-w-md w-full relative z-10 shadow-2xl flex flex-col gap-2 sm:gap-3 max-h-[96vh] overflow-y-auto no-scrollbar`}>
-            <h1 className="text-3xl sm:text-5xl font-black text-white drop-shadow-md">You Won!</h1>
-            
-            {/* 3-Star Rating Animated Display */}
-            <div className="flex items-center justify-center gap-2.5 my-0.5">
-              {[1, 2, 3].map((starIdx) => {
-                const isEarned = starIdx <= stars;
-                return (
-                  <div
-                    key={starIdx}
-                    className={`text-3xl sm:text-4xl transition-all duration-500 ${
-                      isEarned
-                        ? 'text-yellow-400 drop-shadow-[0_0_15px_rgba(250,204,21,0.8)] animate-star-pop'
-                        : 'text-white/15 scale-90'
-                    }`}
-                    style={isEarned ? { animationDelay: `${(starIdx - 1) * 200}ms` } : undefined}
-                  >
-                    ★
-                  </div>
-                );
-              })}
+          <div className="text-center bg-[#0b101b]/95 border-2 border-slate-700/90 p-4 sm:p-6 max-w-md w-full relative z-10 shadow-[0_0_45px_rgba(34,211,238,0.2)] flex flex-col gap-2.5 sm:gap-3 max-h-full my-auto overflow-y-auto no-scrollbar">
+            {/* Pixel-Art Sentinel & Crystal Header */}
+            <div className="flex items-center justify-center gap-3">
+              <div className="w-12 h-12 flex items-center justify-center bg-[#070b14] border border-cyan-500/40 p-1">
+                <SentinelCharacter facing="down" isPushing className="w-full h-full" />
+              </div>
+              <div className="text-left">
+                <p className="text-[10px] font-mono font-bold tracking-[0.22em] uppercase text-cyan-400">
+                  {puzzleNumber && puzzleNumber > 0 ? `DAILY #${puzzleNumber}` : 'CHAMBER CLEARED'}
+                </p>
+                <h1 className="text-2xl sm:text-3xl font-mono font-black tracking-wider uppercase text-white drop-shadow-[0_2px_10px_rgba(34,211,238,0.35)]">
+                  Puzzle Solved
+                </h1>
+              </div>
+              <div className="w-10 h-10 flex items-center justify-center bg-[#070b14] border border-amber-400/40 p-1">
+                <PixelSprite
+                  sprite={PIXEL_CRYSTAL_BLOCKS.cyan ?? PIXEL_FLOOR_TILE}
+                  className="w-full h-full"
+                />
+              </div>
             </div>
 
-            {/* Light Whisp and Streak Rewards */}
-            {(rewardedAmount !== null && rewardedAmount > 0) || (streakInfo && streakInfo.streakBonus !== undefined && streakInfo.streakBonus > 0) ? (
-              <div className="flex flex-col gap-1 sm:gap-1.5 my-0.5">
-                {rewardedAmount !== null && rewardedAmount > 0 && (
-                  <div className="animate-pulse text-xs font-extrabold text-cyan-300 drop-shadow-[0_0_10px_rgba(34,211,238,0.8)] bg-cyan-950/60 border border-cyan-500/40 rounded-xl py-1.5 px-3.5 inline-flex items-center gap-2 justify-center shadow-[0_0_15px_rgba(6,182,212,0.25)]">
-                    <LightWhispIcon className="w-4 h-4 text-cyan-400 shrink-0" />
-                    <span>+{rewardedAmount} Light Whisps!</span>
-                  </div>
-                )}
-
-                {streakInfo && streakInfo.streakBonus !== undefined && streakInfo.streakBonus > 0 && (
-                  <div className="text-xs font-extrabold text-red-300 bg-red-950/60 border border-red-500/50 shadow-[0_0_12px_rgba(239,68,68,0.3)] rounded-xl py-1.5 px-3 inline-flex items-center gap-1.5 justify-center">
-                    <div className="w-3.5 h-3.5 bg-red-500/20 border border-red-400/40 rounded-full shadow-[0_0_8px_rgba(239,68,68,0.6)] flex items-center justify-center text-red-400 p-0.5 shrink-0">
-                      <PuzzleShape shape="fire" className="w-full h-full" />
-                    </div>
-                    <span>{streakInfo.currentStreak}-Day Streak Bonus!</span>
-                    <span className="text-yellow-400 font-mono font-bold inline-flex items-center gap-1">
-                      (+{streakInfo.streakBonus} <LightWhispIcon className="w-3.5 h-3.5 text-yellow-400 shrink-0" />)
+            {/* 3-Star Rating & Run Stats */}
+            <div className="flex items-center justify-between px-3 py-2 bg-[#070b14] border border-slate-800">
+              <div className="flex items-center gap-1.5">
+                {[1, 2, 3].map((starIdx) => {
+                  const isEarned = starIdx <= stars;
+                  return (
+                    <span
+                      key={starIdx}
+                      className={`text-2xl sm:text-3xl transition-all duration-500 ${
+                        isEarned
+                          ? 'text-amber-400 drop-shadow-[0_0_12px_rgba(251,191,36,0.85)] animate-star-pop'
+                          : 'text-slate-700 scale-90'
+                      }`}
+                      style={isEarned ? { animationDelay: `${(starIdx - 1) * 180}ms` } : undefined}
+                    >
+                      ★
                     </span>
-                  </div>
-                )}
+                  );
+                })}
+              </div>
+              <div className="flex items-center gap-3 font-mono text-xs text-slate-300">
+                <span>
+                  <strong className="text-cyan-300">{pushCount}</strong> PUSH
+                </span>
+                <span>
+                  <strong className="text-cyan-300">{history.length}</strong> MOVE
+                </span>
+                <span className="text-amber-300 font-bold">
+                  {solveTime ? formatTime(solveTime) : formatTime(elapsedSeconds)}
+                </span>
+              </div>
+            </div>
+
+            {/* Streak Banner */}
+            {streakInfo && streakInfo.currentStreak > 0 ? (
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-amber-300 bg-amber-950/50 border border-amber-500/45 py-1 px-2.5 inline-flex items-center gap-1.5">
+                  <span>{streakInfo.currentStreak}-Day Streak</span>
+                </div>
               </div>
             ) : null}
 
             {/* Leaderboard Section */}
-            <div className="bg-black/30 border border-amber-500/30 rounded-xl p-2.5 sm:p-3 text-left">
-              <div className="text-xs sm:text-xs font-extrabold text-amber-400 uppercase tracking-wider mb-1.5 border-b border-amber-500/20 pb-1 flex items-center justify-between">
-                <span>🏆 Leaderboard</span>
-                {puzzleId && <span className="text-[10px] text-zinc-400 lowercase font-normal">global</span>}
+            <div className="bg-[#070b14] border border-slate-800 p-2.5 sm:p-3 text-left">
+              <div className="text-[11px] font-mono font-bold text-amber-300 uppercase tracking-wider mb-1.5 border-b border-slate-800 pb-1 flex items-center justify-between">
+                <span>Leaderboard</span>
+                {puzzleId && <span className="text-[10px] text-slate-400">GLOBAL</span>}
               </div>
               {loadingLeaderboard ? (
-                <div className="py-2 text-center text-xs text-zinc-400 animate-pulse">
-                  Loading leaderboard...
+                <div className="py-2 text-center text-xs font-mono text-slate-400 animate-pulse">
+                  LOADING LEADERBOARD...
                 </div>
               ) : leaderboardEntries.length > 0 ? (
                 <div className="space-y-1">
-                  {/* Top 3 entries */}
                   {leaderboardEntries.slice(0, 3).map((entry, idx) => {
                     const isYou = username && entry.username.toLowerCase() === username.toLowerCase();
                     return (
                       <div
                         key={idx}
-                        className={`flex items-center justify-between px-2.5 py-1 rounded-lg text-xs transition-all ${
+                        className={`flex items-center justify-between px-2.5 py-1 text-xs font-mono transition-all ${
                           isYou
-                            ? 'bg-cyan-500/20 border border-cyan-400/60 shadow-[0_0_12px_rgba(34,211,238,0.3)]'
-                            : 'bg-white/5 border border-white/5'
+                            ? 'bg-cyan-500/15 border border-cyan-400/60'
+                            : 'bg-slate-900/60 border border-slate-800/80'
                         }`}
                       >
                         <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="font-bold text-amber-300 w-4 shrink-0 text-center text-xs">
-                            {idx === 0 ? '🥇' : idx === 1 ? '🥈' : '🥉'}
+                          <span className="font-bold text-amber-300 w-5 shrink-0 text-[11px]">
+                            #{idx + 1}
                           </span>
-                          <span className={`font-semibold truncate ${isYou ? 'text-cyan-300 font-bold' : 'text-zinc-200'}`}>
+                          <span className={`font-semibold truncate ${isYou ? 'text-cyan-300 font-bold' : 'text-slate-200'}`}>
                             u/{entry.username}
                           </span>
+                          {entry.legacyRank && <LegacyBadge rank={entry.legacyRank} />}
                           {isYou && (
-                            <span className="bg-cyan-500/30 text-cyan-300 text-[9px] font-bold px-1.5 py-0.5 rounded-full border border-cyan-400/40 shrink-0">
+                            <span className="bg-cyan-500/25 text-cyan-300 text-[9px] font-bold px-1.5 py-0.5 border border-cyan-400/40 shrink-0">
                               YOU
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-2 font-mono text-[11px] shrink-0 text-zinc-300">
+                        <div className="flex items-center gap-2 text-[11px] shrink-0 text-slate-300">
                           <span><strong className="text-cyan-400">{entry.score}</strong>p</span>
                           <span><strong className="text-cyan-400">{entry.moveCount}</strong>m</span>
                           <span className="text-amber-300 font-bold">{formatTime(entry.solveTime)}</span>
@@ -1361,30 +1322,29 @@ export const GameBoard = ({
                     );
                   })}
 
-                  {/* If current user is in leaderboard outside top 3 (Rank #4+) */}
                   {(() => {
                     if (!username) return null;
                     const userRankIdx = leaderboardEntries.findIndex(
-                      e => e.username.toLowerCase() === username.toLowerCase()
+                      (e) => e.username.toLowerCase() === username.toLowerCase()
                     );
                     if (userRankIdx >= 3 && leaderboardEntries[userRankIdx]) {
                       const userEntry = leaderboardEntries[userRankIdx]!;
                       return (
                         <>
-                          <div className="text-center text-[9px] text-zinc-500 py-0.5 font-mono">•••</div>
-                          <div className="flex items-center justify-between px-2.5 py-1 rounded-lg text-xs bg-cyan-500/20 border border-cyan-400/60 shadow-[0_0_12px_rgba(34,211,238,0.3)]">
+                          <div className="text-center text-[9px] text-slate-500 py-0.5 font-mono">•••</div>
+                          <div className="flex items-center justify-between px-2.5 py-1 text-xs font-mono bg-cyan-500/15 border border-cyan-400/60">
                             <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="font-bold text-zinc-400 w-4 shrink-0 text-center font-mono text-[10px]">
+                              <span className="font-bold text-slate-400 w-5 shrink-0 text-[10px]">
                                 #{userRankIdx + 1}
                               </span>
                               <span className="font-semibold text-cyan-300 truncate">
                                 u/{userEntry.username}
                               </span>
-                              <span className="bg-cyan-500/30 text-cyan-300 text-[9px] font-bold px-1.5 py-0.5 rounded-full border border-cyan-400/40 shrink-0">
+                              <span className="bg-cyan-500/25 text-cyan-300 text-[9px] font-bold px-1.5 py-0.5 border border-cyan-400/40 shrink-0">
                                 YOU
                               </span>
                             </div>
-                            <div className="flex items-center gap-2 font-mono text-[11px] shrink-0 text-zinc-300">
+                            <div className="flex items-center gap-2 text-[11px] shrink-0 text-slate-300">
                               <span><strong className="text-cyan-400">{userEntry.score}</strong>p</span>
                               <span><strong className="text-cyan-400">{userEntry.moveCount}</strong>m</span>
                               <span className="text-amber-300 font-bold">{formatTime(userEntry.solveTime)}</span>
@@ -1397,19 +1357,18 @@ export const GameBoard = ({
                   })()}
                 </div>
               ) : (
-                /* Fallback displaying user's current run as #1 */
                 <div className="space-y-1">
-                  <div className="flex items-center justify-between px-2.5 py-1 rounded-lg text-xs bg-cyan-500/20 border border-cyan-400/60 shadow-[0_0_12px_rgba(34,211,238,0.3)]">
+                  <div className="flex items-center justify-between px-2.5 py-1 text-xs font-mono bg-cyan-500/15 border border-cyan-400/60">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="font-bold text-amber-300 w-4 shrink-0 text-center text-xs">🥇</span>
+                      <span className="font-bold text-amber-300 w-5 shrink-0 text-[11px]">#1</span>
                       <span className="font-semibold text-cyan-300 truncate">
                         u/{username || 'you'}
                       </span>
-                      <span className="bg-cyan-500/30 text-cyan-300 text-[9px] font-bold px-1.5 py-0.5 rounded-full border border-cyan-400/40 shrink-0">
+                      <span className="bg-cyan-500/25 text-cyan-300 text-[9px] font-bold px-1.5 py-0.5 border border-cyan-400/40 shrink-0">
                         YOU
                       </span>
                     </div>
-                    <div className="flex items-center gap-2 font-mono text-[11px] shrink-0 text-zinc-300">
+                    <div className="flex items-center gap-2 text-[11px] shrink-0 text-slate-300">
                       <span><strong className="text-cyan-400">{pushCount}</strong>p</span>
                       <span><strong className="text-cyan-400">{history.length}</strong>m</span>
                       <span className="text-amber-300 font-bold">{solveTime ? formatTime(solveTime) : '-'}</span>
@@ -1421,9 +1380,9 @@ export const GameBoard = ({
 
             {/* Block Push Order Preview */}
             {blockPushHistory.length > 0 && (
-              <div className="bg-black/40 border border-cyan-500/30 rounded-xl p-2 text-center my-0">
-                <div className="text-[10px] font-extrabold text-cyan-400 uppercase tracking-wider mb-0.5">
-                  🧩 Block Push Order ({blockPushHistory.length})
+              <div className="bg-[#070b14] border border-slate-800 p-2 text-center">
+                <div className="text-[10px] font-mono font-bold text-cyan-400 uppercase tracking-wider mb-0.5">
+                  Push Sequence ({blockPushHistory.length})
                 </div>
                 <div className="text-xs sm:text-sm font-mono tracking-wider break-words max-h-12 overflow-y-auto no-scrollbar py-0.5 select-all">
                   {formatBlockPushEmojis(blockPushHistory)}
@@ -1431,41 +1390,68 @@ export const GameBoard = ({
               </div>
             )}
 
-            {/* Actions */}
-            <div className="flex flex-col gap-1.5 w-full mt-1">
+            {/* Post Score Comment & Actions */}
+            <div className="flex flex-col gap-2 w-full mt-1">
               {isShareable && (
-                <button
-                  onClick={handlePostScoreComment}
-                  disabled={isPostingScore || scorePosted}
-                  className="rounded-xl theme-btn py-2 sm:py-2.5 text-xs sm:text-sm font-extrabold cursor-pointer transition-all hover:scale-[1.01] active:scale-[0.99] bg-gradient-to-r from-cyan-600 to-blue-600 border border-cyan-400/60 shadow-[0_0_18px_rgba(6,182,212,0.35)] disabled:opacity-60 flex items-center justify-center gap-2"
-                >
-                  <span>{scorePosted ? 'Score Posted in Comments ✓' : isPostingScore ? 'Posting Score...' : 'Post Score'}</span>
-                  {!scorePosted && !isPostingScore && !claimedShareRewardToday && (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-400/25 border border-amber-400/50 text-amber-300 text-[10px] font-black tracking-normal">
-                      <LightWhispIcon className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
-                      <span>+50 Whisps</span>
-                    </span>
+                <div className="flex flex-col gap-1.5 p-2 bg-[#070b14] border border-cyan-500/35">
+                  {!scorePosted && (
+                    <input
+                      type="text"
+                      value={scoreComment}
+                      onChange={(e) => setScoreComment(e.target.value)}
+                      maxLength={240}
+                      placeholder="Optional note for your Reddit score comment..."
+                      className="w-full px-2.5 py-1.5 bg-[#0b101b] border border-slate-700 focus:border-cyan-400 outline-none text-xs font-mono text-slate-100 placeholder:text-slate-500"
+                    />
                   )}
+                  <button
+                    type="button"
+                    onClick={(e) => void handlePostScoreComment(e, scoreComment)}
+                    disabled={isPostingScore || scorePosted}
+                    className="w-full py-2 sm:py-2.5 text-xs sm:text-sm font-mono font-black uppercase tracking-wider cursor-pointer transition-all hover:brightness-110 active:scale-[0.99] bg-gradient-to-r from-cyan-600 to-blue-600 border border-cyan-400/70 text-white shadow-[0_0_18px_rgba(6,182,212,0.3)] disabled:opacity-60 flex items-center justify-center gap-2"
+                  >
+                    <span>
+                      {scorePosted
+                        ? 'Score Posted in Comments'
+                        : isPostingScore
+                          ? 'Posting Score...'
+                          : 'Post Score Comment'}
+                    </span>
+                  </button>
+                </div>
+              )}
+
+              {puzzleId && (
+                <button
+                  type="button"
+                  onClick={() => void startSolutionReplay()}
+                  disabled={loadingSolution}
+                  className="w-full py-2 sm:py-2.5 text-xs sm:text-sm font-mono font-bold uppercase tracking-wider cursor-pointer transition-all bg-[#131b2c] hover:bg-[#1a253c] border border-amber-400/50 text-amber-200 active:scale-[0.99] disabled:opacity-60"
+                >
+                  {loadingSolution ? 'Loading Solution...' : `Watch the ${par}-Push Solution`}
                 </button>
               )}
               <button
+                type="button"
                 onClick={handleReset}
-                className="rounded-xl theme-btn py-2 sm:py-2.5 text-xs sm:text-sm font-bold cursor-pointer transition-all hover:scale-[1.01] active:scale-[0.99]"
+                className="w-full py-2 sm:py-2.5 text-xs sm:text-sm font-mono font-bold uppercase tracking-wider cursor-pointer transition-all bg-[#131b2c] hover:bg-[#1a253c] border border-slate-600 text-slate-100 active:scale-[0.99]"
               >
                 Play Again
               </button>
               {hasNextLevel && (
                 <button
+                  type="button"
                   onClick={onNextLevel}
-                  className="rounded-xl theme-btn py-2 sm:py-2.5 text-xs sm:text-sm font-bold cursor-pointer transition-all hover:scale-[1.01] active:scale-[0.99] border-cyan-400/50 shadow-[0_0_15px_rgba(6,182,212,0.25)]"
+                  className="w-full py-2 sm:py-2.5 text-xs sm:text-sm font-mono font-bold uppercase tracking-wider cursor-pointer transition-all bg-[#131b2c] hover:bg-[#1a253c] border border-cyan-400/50 text-cyan-200 active:scale-[0.99]"
                 >
                   Continue to Next Level
                 </button>
               )}
               {difficulty !== 'daily' && onReturnToMenu && (
                 <button
+                  type="button"
                   onClick={onReturnToMenu}
-                  className="rounded-xl theme-btn py-2 sm:py-2.5 text-xs sm:text-sm font-bold cursor-pointer transition-all hover:scale-[1.01] active:scale-[0.99]"
+                  className="w-full py-2 sm:py-2.5 text-xs sm:text-sm font-mono font-bold uppercase tracking-wider cursor-pointer transition-all bg-[#131b2c] hover:bg-[#1a253c] border border-slate-700 text-slate-300 active:scale-[0.99]"
                 >
                   Back
                 </button>
@@ -1474,9 +1460,9 @@ export const GameBoard = ({
                 <button
                   onClick={handleSubscribeSubreddit}
                   disabled={isSubscribing}
-                  className="rounded-xl theme-btn py-2 sm:py-2.5 text-xs sm:text-sm font-extrabold cursor-pointer transition-all hover:scale-[1.01] active:scale-[0.99] bg-gradient-to-r from-purple-600 via-pink-600 to-red-500 border border-purple-400/60 shadow-[0_0_18px_rgba(168,85,247,0.35)] disabled:opacity-60 flex items-center justify-center gap-2"
+                  className="w-full py-2 sm:py-2.5 text-xs sm:text-sm font-mono font-bold uppercase tracking-wider cursor-pointer transition-all bg-[#131b2c] hover:bg-[#1a253c] border border-cyan-400/50 text-cyan-200 active:scale-[0.99] disabled:opacity-60"
                 >
-                  <span>{isSubscribing ? 'Subscribing...' : 'Subscribe for Retro Arcade Theme'}</span>
+                  {isSubscribing ? 'Joining...' : "Join the Subreddit for Tomorrow's Puzzle"}
                 </button>
               )}
             </div>
@@ -1486,7 +1472,7 @@ export const GameBoard = ({
         <div
           ref={containerRef}
           tabIndex={-1}
-          className={`flex h-[100dvh] w-full flex-col ${styles.bgClass} px-2 sm:px-4 pt-3 pb-2 sm:pt-4 sm:pb-6 outline-none overflow-hidden touch-none select-none overscroll-none`}
+          className={`flex h-full w-full flex-col ${styles.bgClass} px-2 sm:px-4 pt-3 pb-2 sm:pt-4 sm:pb-6 outline-none overflow-hidden touch-none select-none overscroll-none`}
         >
           {/* Top Row: Navigation and Live Stats HUD */}
           <div className="flex flex-col gap-1.5 sm:gap-2 mb-1.5 sm:mb-2.5 w-full max-w-4xl mx-auto">
@@ -1526,47 +1512,20 @@ export const GameBoard = ({
                 )}
               </div>
 
-              {/* Right: Daily Streak Bonus & Light Whisps Currency */}
+              {/* Right: Daily Streak & Legacy Badge */}
               <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-                {difficulty === 'daily' ? (
-                  <div
-                    className="flex items-center gap-1.5 bg-black/60 border border-red-500/35 px-2 py-1 sm:px-2.5 rounded-xl backdrop-blur-md shadow-[0_0_12px_rgba(239,68,68,0.2)] select-none shrink-0"
-                    title={`Daily Streak Bonus: +${Math.min(150, Math.max(1, (streak || 0) + (alreadyCompleted ? 0 : 1)))} Light Whisps`}
-                  >
+                {streak > 0 && (
+                  <div className="flex items-center gap-1.5 bg-black/60 border border-red-500/35 px-2 py-1 sm:px-2.5 rounded-xl backdrop-blur-md shadow-[0_0_12px_rgba(239,68,68,0.2)] select-none shrink-0" title={`${streak} Day Streak`}>
                     <div className="w-3.5 h-3.5 bg-red-500/20 border border-red-400/40 rounded-full shadow-[0_0_6px_rgba(239,68,68,0.5)] flex items-center justify-center text-red-400 p-0.5 shrink-0">
                       <PuzzleShape shape="fire" className="w-full h-full" />
                     </div>
-                    {streak > 0 && (
-                      <span className="text-red-300 font-black text-[11px] font-mono">
-                        {streak}d
-                      </span>
-                    )}
-                    <span className="text-[10px] text-zinc-300 font-semibold hidden md:inline">Streak Bonus:</span>
-                    <span className="text-yellow-400 font-black text-[11px] font-mono inline-flex items-center gap-0.5">
-                      +{Math.min(150, Math.max(1, (streak || 0) + (alreadyCompleted ? 0 : 1)))}
-                      <LightWhispIcon className="w-3 h-3 text-cyan-300 shrink-0" />
+                    <span className="text-red-300 font-black text-[11px] font-mono">
+                      {streak}d
                     </span>
+                    <span className="text-[10px] text-zinc-300 font-semibold hidden md:inline">Streak</span>
                   </div>
-                ) : (
-                  streak > 0 && (
-                    <div className="flex items-center gap-1.5 bg-black/60 border border-red-500/35 px-2 py-1 sm:px-2.5 rounded-xl backdrop-blur-md shadow-[0_0_12px_rgba(239,68,68,0.2)] select-none shrink-0" title={`${streak} Day Streak!`}>
-                      <div className="w-3.5 h-3.5 bg-red-500/20 border border-red-400/40 rounded-full shadow-[0_0_6px_rgba(239,68,68,0.5)] flex items-center justify-center text-red-400 p-0.5 shrink-0">
-                        <PuzzleShape shape="fire" className="w-full h-full" />
-                      </div>
-                      <span className="text-red-300 font-black text-[11px] font-mono">
-                        {streak}d
-                      </span>
-                    </div>
-                  )
                 )}
-                <div className="flex items-center gap-1.5 bg-black/60 border border-cyan-500/35 px-2 py-1 sm:px-3 sm:py-1 rounded-xl backdrop-blur-md shadow-[0_0_12px_rgba(6,182,212,0.15)] hover:border-cyan-400/60 transition-all select-none shrink-0" title={`${currency.toLocaleString()} Light Whisps`}>
-                  <LightWhispIcon className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                  <span className="text-cyan-300 font-mono font-bold text-xs sm:text-sm">
-                    <span className="inline sm:hidden">{formatCompactCurrency(currency)}</span>
-                    <span className="hidden sm:inline">{currency.toLocaleString()}</span>
-                  </span>
-                  <span className="text-[10px] text-cyan-400/80 font-bold hidden sm:inline">Whisps</span>
-                </div>
+                {legacyAward && <LegacyBadge rank={legacyAward.rank} whisps={legacyAward.whisps} variant="chip" />}
               </div>
             </div>
 
@@ -1683,6 +1642,25 @@ export const GameBoard = ({
                   </svg>
                   <span className="hidden xs:inline">Reset</span>
                 </button>
+                {puzzleId && !isStoryMode && (
+                  <button
+                    onClick={handleGiveUpClick}
+                    disabled={loadingSolution || (autoplayIndex !== null && solutionReplay !== null)}
+                    className={`px-2 sm:px-2.5 h-7 sm:h-8 rounded-xl text-[11px] sm:text-xs font-bold backdrop-blur-md shadow-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                      confirmGiveUp
+                        ? 'bg-amber-950/80 border border-amber-400/70 text-amber-200'
+                        : 'bg-zinc-900/80 border border-white/10 hover:border-amber-400/40 text-zinc-200 hover:text-white'
+                    }`}
+                    title={alreadyCompleted || solutionRevealed ? 'Watch the best solution' : 'Give up and show the solution'}
+                  >
+                    <svg className="w-3.5 h-3.5 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M9 18h6" />
+                      <path d="M10 22h4" />
+                      <path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z" />
+                    </svg>
+                    <span className="hidden xs:inline">{confirmGiveUp ? 'Give up?' : 'Solution'}</span>
+                  </button>
+                )}
                 <button
                   onClick={() => setShowSettings(true)}
                   className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl text-xs font-bold bg-zinc-900/80 border border-white/10 hover:border-white/30 text-zinc-200 hover:text-white backdrop-blur-md shadow-sm transition-all flex items-center justify-center cursor-pointer"
@@ -1730,35 +1708,28 @@ export const GameBoard = ({
           </div>
 
           <div
-            className="flex-1 flex items-center justify-center w-full overflow-visible px-3 py-1 touch-none"
-            onTouchStart={handleTouchStart}
-            onTouchMove={handleTouchMove}
-            onTouchEnd={handleTouchEnd}
+            className={`flex-1 min-h-0 min-w-0 flex items-center justify-center w-full overflow-visible px-3 pt-5 pb-6 touch-none game-board-stage ${
+              levelConfig.gridSize >= 12 ? 'game-board-stage--large' : ''
+            }`}
           >
-            <ThemeBoardRenderer
+            <IsometricBoard25D
               gridSize={levelConfig.gridSize}
               walls={levelConfig.walls}
               destinations={levelConfig.destinations}
               blocks={blockPositions}
               portals={levelConfig.portals || []}
               playerPos={playerPos}
+              playerFacing={playerFacing}
+              isPlayerMoving={isPlayerMoving}
+              isPlayerPushing={lastAction === 'push'}
+              isDoorUnlocked={isDoorUnlocked}
+              showTopDoor={isStoryMode || difficulty === 'daily'}
+              showCoordinates={showCoordinates}
               activeTheme={currentTheme}
               themeConfig={themeConfig}
-              isAnimated={true}
-              prevBlocks={prevBlockPositions.current}
-              prevPlayerPos={prevPlayerPos.current}
-              activeThemeStyle={effectiveThemeStyle}
               activeTrail={currentTrail}
-              lastAction={lastAction}
-              activeCharacter={currentCharacter}
-              shakeLevel={shakeLevel}
-              showCoordinates={showCoordinates}
-              isStoryMode={isStoryMode}
-              isDoorUnlocked={isDoorUnlocked}
-              useDuckCharacter={true}
-              playerFacing={duckFacing}
-              isPlayerMoving={isPlayerMoving}
-              is3D={true}
+              onSwipeDirection={(dir) => { if (autoplayIndex === null) movePlayer(dir); }}
+              className="w-full h-full"
             />
           </div>
 
@@ -1766,7 +1737,31 @@ export const GameBoard = ({
       )}
 
       {/* Temporary Animated "Puzzle Complete" / "Gateway Unsealed" Text Popup */}
-      {isPuzzleSolved && !isWon && (
+      {solutionReplay && (
+        <div className="fixed bottom-4 inset-x-0 z-[110] flex justify-center px-4">
+          <div className="flex items-center gap-3 bg-black/80 border border-amber-400/50 rounded-xl px-3 py-2 shadow-[0_0_16px_rgba(245,158,11,0.25)] backdrop-blur-md">
+            <span className="text-[11px] sm:text-xs font-mono font-bold text-amber-200">
+              {isPuzzleSolved ? `Solved in ${pushCount} pushes` : `Showing solution · ${pushCount} push${pushCount === 1 ? '' : 'es'}`}
+            </span>
+            <button
+              type="button"
+              onClick={() => { handleReset(); setSolutionReplay(solutionReplay); setAutoplayIndex(0); }}
+              className="text-[11px] sm:text-xs font-mono font-bold text-cyan-300 hover:text-white cursor-pointer"
+            >
+              Replay
+            </button>
+            <button
+              type="button"
+              onClick={handleReset}
+              className="text-[11px] sm:text-xs font-mono font-bold text-zinc-200 hover:text-white cursor-pointer"
+            >
+              Try it yourself
+            </button>
+          </div>
+        </div>
+      )}
+
+      {isPuzzleSolved && !isWon && !solutionReplay && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center pointer-events-none px-4">
           <h2 className="text-amber-400 font-black text-3xl sm:text-5xl lg:text-6xl tracking-tight uppercase animate-complete-banner flex flex-col items-center gap-2 select-none drop-shadow-[0_6px_20px_rgba(0,0,0,0.95)]">
             <span className="bg-gradient-to-r from-yellow-300 via-amber-400 to-yellow-300 bg-clip-text text-transparent drop-shadow-[0_0_20px_rgba(245,158,11,0.8)]">
@@ -1801,7 +1796,6 @@ export const GameBoard = ({
           onPlayMainDaily={dailyTier === 'easy' ? onPlayMainDaily : undefined}
           isPostingScore={isPostingScore}
           scorePosted={scorePosted}
-          isShareRewardAvailable={!claimedShareRewardToday}
           onClose={() => setShowScoreCard(false)}
         />
       )}
@@ -1822,7 +1816,6 @@ export const GameBoard = ({
         <MiniTutorialModal
           onComplete={() => {
             setShowInteractiveTutorial(false);
-            refreshCurrency?.();
           }}
           onSkip={() => setShowInteractiveTutorial(false)}
         />
@@ -1872,7 +1865,12 @@ export const GameBoard = ({
                       return (
                         <tr key={index} className="border-b border-white/5 hover:bg-white/5 transition-colors">
                           <td className="py-3 pl-2 text-sm font-bold text-zinc-300">{rankDisplay}</td>
-                          <td className="py-3 font-extrabold text-white max-w-[120px] truncate">{entry.username}</td>
+                          <td className="py-3 font-extrabold text-white max-w-[140px] truncate">
+                            <span className="inline-flex items-center gap-1">
+                              {entry.username}
+                              {entry.legacyRank && <LegacyBadge rank={entry.legacyRank} />}
+                            </span>
+                          </td>
                           <td className="py-3 text-center text-cyan-400 font-bold">{entry.score}</td>
                           <td className="py-3 text-center text-zinc-300">{entry.moveCount}</td>
                           <td className="py-3 text-right pr-2 text-zinc-300">{formatTime(entry.solveTime)}</td>

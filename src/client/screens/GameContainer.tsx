@@ -6,7 +6,7 @@ import { convertPuzzleToLevelConfig } from '../utils/puzzle';
 import { trackClientEvent } from '../utils/analytics';
 import { LEVEL_CONFIGS } from '../constants/levels';
 import { SplashLoader } from '../components/SplashLoader';
-import { ThemeId, ThemeConfig, getThemeBgClass, Theme, GameCharacter } from '../../shared/themes';
+import { ThemeId, ThemeConfig, Theme, GameCharacter } from '../../shared/themes';
 import { TrailId } from '../../shared/trails';
 
 import { Puzzle, DailyTier, DailyTierInfo, DailyFormatVersion } from '../../shared/types';
@@ -15,7 +15,6 @@ export const GameContainer = ({
   difficulty,
   customPuzzle,
   onReturnToMenu,
-  refreshCurrency,
   activeTheme = 'neon',
   themeConfig,
   activeThemeStyle,
@@ -30,13 +29,10 @@ export const GameContainer = ({
   purchasedTrails,
   onEquipTrail,
   streak = 0,
-  currency = 0,
-  onOpenDevPanel,
 }: {
   difficulty: GameDifficulty | 'custom';
   customPuzzle?: Puzzle | undefined;
   onReturnToMenu: () => void;
-  refreshCurrency?: (() => void) | undefined;
   activeTheme?: ThemeId;
   themeConfig?: ThemeConfig | undefined;
   activeThemeStyle?: Theme | undefined;
@@ -51,8 +47,6 @@ export const GameContainer = ({
   purchasedTrails?: TrailId[] | undefined;
   onEquipTrail?: ((trailId: TrailId) => Promise<unknown> | undefined) | undefined;
   streak?: number;
-  currency?: number;
-  onOpenDevPanel?: () => void;
 }) => {
   const [levelConfig, setLevelConfig] = useState<LevelConfig | null>(null);
   const [puzzleId, setPuzzleId] = useState<string | undefined>(undefined);
@@ -77,7 +71,6 @@ export const GameContainer = ({
   const [allDailyTiers, setAllDailyTiers] = useState<DailyTierInfo[] | null>(null);
   const [easyPuzzle, setEasyPuzzle] = useState<Puzzle | null>(null);
   const [standardPuzzle, setStandardPuzzle] = useState<Puzzle | null>(null);
-  const [hasClaimedDailyShareReward, setHasClaimedDailyShareReward] = useState<boolean | undefined>(undefined);
   const [puzzleCache, setPuzzleCache] = useState<Record<string, Puzzle>>({});
 
   // States for standard difficulty puzzle list navigation
@@ -85,6 +78,7 @@ export const GameContainer = ({
   const [activeIndex, setActiveIndex] = useState<number>(0);
 
   const fetchPuzzle = async (targetDailyNumber?: number, targetTier?: DailyTier) => {
+    const loadStartedAt = Date.now();
     try {
       setLoading(true);
       if (customPuzzle) {
@@ -139,9 +133,6 @@ export const GameContainer = ({
           if (res.standardPuzzle) {
             setStandardPuzzle(res.standardPuzzle);
           }
-          if (res.hasClaimedDailyShareReward !== undefined) {
-            setHasClaimedDailyShareReward(res.hasClaimedDailyShareReward);
-          }
           const activePuzzle =
             (activeTier === 'easy' ? (res.easyPuzzle || res.puzzle) : (activeTier === 'standard' ? (res.standardPuzzle || res.puzzle) : res.puzzle)) ||
             res.puzzle;
@@ -189,6 +180,11 @@ export const GameContainer = ({
       setLevelConfig(fallbackConfig);
       setPuzzleId(undefined);
     } finally {
+      const elapsed = Date.now() - loadStartedAt;
+      const remaining = 3400 - elapsed;
+      if (remaining > 0) {
+        await new Promise((resolve) => setTimeout(resolve, remaining));
+      }
       setLoading(false);
     }
   };
@@ -240,18 +236,16 @@ export const GameContainer = ({
   };
 
   if (loading) {
-    const bgClass = getThemeBgClass(activeTheme, activeThemeStyle);
     return (
-      <div className={`flex min-h-screen flex-col items-center justify-center ${bgClass} px-4 select-none`}>
-        <SplashLoader
-          statusMessages={[
-            'INITIALIZING EXPANDED GRID...',
-            'SYNCHRONIZING LEVEL STATE...',
-            'CHARGING NEON PORTALS...',
-            'CALCULATING OPTIMAL PAR...',
-          ]}
-        />
-      </div>
+      <SplashLoader
+        fullScreen={true}
+        statusMessages={[
+          'ENTERING THE SANCTUARY...',
+          'ALIGNING CRYSTAL BLOCKS...',
+          'ATTUNING RUNE TARGETS...',
+          'UNSEALING STONE ARCHWAYS...',
+        ]}
+      />
     );
   }
 
@@ -280,9 +274,7 @@ export const GameContainer = ({
       {...(difficulty !== 'custom' ? { difficulty } : {})}
       isCampaign={difficulty !== 'daily' && difficulty !== 'custom'}
       onReturnToMenu={onReturnToMenu}
-      onOpenDevPanel={onOpenDevPanel}
       puzzleId={puzzleId}
-      refreshCurrency={refreshCurrency}
       activeTheme={activeTheme}
       themeConfig={themeConfig}
       activeThemeStyle={activeThemeStyle}
@@ -297,12 +289,10 @@ export const GameContainer = ({
       purchasedTrails={purchasedTrails}
       onEquipTrail={onEquipTrail}
       streak={streak}
-      currency={currency}
       dailyTier={difficulty === 'daily' ? dailyTier : undefined}
       dailyFormat={difficulty === 'daily' ? dailyFormat : undefined}
       tiersData={difficulty === 'daily' ? tiersData : undefined}
       allTiersData={difficulty === 'daily' ? (allDailyTiers ?? undefined) : undefined}
-      hasClaimedDailyShareReward={hasClaimedDailyShareReward}
       onSwitchDailyTier={difficulty === 'daily' ? handleSwitchDailyTier : undefined}
       onPlayMainDaily={difficulty === 'daily' ? handlePlayMainDaily : undefined}
       hasPrevLevel={hasPrevLevel}

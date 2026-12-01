@@ -16,6 +16,7 @@ import {
   getStandardPuzzleTierForDate,
   ensureDailyStandardPuzzle,
   clearPuzzlesByDifficulty,
+  updateLeaderboard,
 } from './puzzle';
 import { Puzzle } from '../../shared/types';
 import { redis } from '@devvit/web/server';
@@ -368,32 +369,32 @@ describe('Puzzle Database Module', () => {
       expect(getStandardPuzzleTierForDate('2026-10-25')).toEqual({ tier: 6, stage: 31 });
     });
 
-    it('should generate a fresh Tier 4 puzzle with 5 blocks and persist in Redis', async () => {
+    it('generates a fresh 15x15 two-block daily at the forced difficulty and persists it', async () => {
       (redis.get as any).mockResolvedValue(null);
       (redis.set as any).mockResolvedValue(undefined);
 
-      // Specify forcedTier = 4 (Hard)
       const puzzle = await ensureDailyStandardPuzzle('2026-10-19', 140, 4);
       expect(puzzle.id).toBe('daily-2026-10-19');
-      expect(puzzle.name).toBe('Daily Puzzle #140 · Hard');
-      expect(puzzle.author).toBe('Block Down (Tier 4)');
-      expect(puzzle.blocks.length).toBe(4); // Tier 4 has 4 blocks
+      expect(puzzle.name).toBe('Daily Puzzle #140 · 4/10');
+      expect(puzzle.author).toBe('Block Down (4/10)');
+      expect(puzzle.difficultyLevel).toBe(4);
+      expect(puzzle.width).toBe(15);
+      expect(puzzle.blocks.map((b) => b.color).sort()).toEqual(['blue', 'yellow']);
+      expect(puzzle.portals).toEqual([]);
+      expect(puzzle.par).toBe(9); // 4/10 -> generator difficulty 8 -> par 9
       expect(puzzle.difficulty).toBe('daily');
-      expect(redis.set).toHaveBeenCalledWith(
-        'daily_tier:2026-10-19:standard',
-        'daily-2026-10-19'
-      );
-    });
+      expect(redis.set).toHaveBeenCalledWith('daily_tier:2026-10-19:standard', 'daily-2026-10-19');
+    }, 30000);
 
-    it('should respect forcedTier override when specified', async () => {
+    it('uses the weekly rhythm when no difficulty is forced (Monday = 4/10)', async () => {
       (redis.get as any).mockResolvedValue(null);
       (redis.set as any).mockResolvedValue(undefined);
+      (redis.del as any).mockResolvedValue(1);
 
-      // Monday (default Tier 4), override forcedTier = 5 generates Tier 5 (5 blocks)
-      const puzzle = await ensureDailyStandardPuzzle('2026-10-19', 140, 5);
-      expect(puzzle.author).toBe('Block Down (Tier 5)');
-      expect(puzzle.blocks.length).toBe(5);
-    });
+      const puzzle = await ensureDailyStandardPuzzle('2026-10-19', 140);
+      expect(puzzle.difficultyLevel).toBe(4);
+      expect(puzzle.name).toBe('Daily Puzzle #140 · 4/10');
+    }, 30000);
   });
 
   describe('clearPuzzlesByDifficulty', () => {
@@ -456,3 +457,66 @@ describe('Puzzle Database Module', () => {
   });
 });
 
+
+describe('updateLeaderboard', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('adds a user score on their first attempt', async () => {
+    (redis.get as any).mockResolvedValue(null);
+    (redis.set as any).mockResolvedValue(undefined);
+
+    await updateLeaderboard('puzzle-1', {
+      username: 'Alice',
+      score: 10,
+      solveTime: 30,
+      moveCount: 25,
+    });
+
+    expect(redis.set).toHaveBeenCalledTimes(1);
+    const [key, value] = (redis.set as any).mock.calls[0];
+    expect(key).toBe('leaderboard:puzzle-1');
+    const saved = JSON.parse(value);
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({
+      username: 'Alice',
+      score: 10,
+      solveTime: 30,
+      moveCount: 25,
+    });
+  });
+
+  it('does not overwrite an existing user score even if a replay score is better', async () => {
+    const existing = [
+      { username: 'Alice', score: 10, solveTime: 30, moveCount: 25, timestamp: 1000 },
+    ];
+    (redis.get as any).mockResolvedValue(JSON.stringify(existing));
+
+    await updateLeaderboard('puzzle-1', {
+      username: 'alice',
+      score: 5,
+      solveTime: 10,
+      moveCount: 12,
+    });
+
+    expect(redis.set).not.toHaveBeenCalled();
+  });
+});
+
+describe('fallback puzzle bank', () => {
+  it('every bank puzzle is 15x15, two blocks, and replays at exactly par', async () => {
+    const { PUZZLE_BANK } = await import('./puzzleBank');
+    const { replaySolution } = await import('../../shared/solutionReplay');
+    expect(PUZZLE_BANK).toHaveLength(20);
+    for (const { difficulty, puzzle } of PUZZLE_BANK) {
+      expect(puzzle.width).toBe(15);
+      expect(puzzle.blocks.map((b) => b.color).sort()).toEqual(['blue', 'yellow']);
+      expect(puzzle.portals).toEqual([]);
+      const result = replaySolution(puzzle, puzzle.solutionMoves);
+      expect(result.solved).toBe(true);
+      expect(result.pushes).toBe(puzzle.par);
+      expect(puzzle.par).toBeGreaterThanOrEqual(difficulty + 1);
+    }
+  });
+});

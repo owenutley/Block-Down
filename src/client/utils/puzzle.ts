@@ -43,13 +43,7 @@ export const calculateParPushes = (levelConfig: LevelConfig): number => {
   return calculatePuzzlePar(levelConfig);
 };
 
-export const calculateStars = (pushCount: number, par: number): 1 | 2 | 3 => {
-  if (pushCount <= 0) return 3;
-  if (pushCount <= par) return 3;
-  const twoStarLimit = Math.max(par + 2, Math.ceil(par * 1.4));
-  if (pushCount <= twoStarLimit) return 2;
-  return 1;
-};
+export { calculateStars } from '../../shared/puzzle';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const convertPuzzleToLevelConfig = (puzzle: any): LevelConfig => {

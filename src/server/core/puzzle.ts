@@ -1,6 +1,20 @@
 import { redis } from '@devvit/web/server';
 import { Puzzle, DailyPuzzle, PuzzleDifficulty, DailyTier, GeneratedPuzzle, DailyTierInfo } from '../../shared/types';
-import { DIFFICULTY_TIERS, DailyDifficultyTier, getTierMeta } from '../../shared/difficultyTiers';
+import {
+  DIFFICULTY_TIERS,
+  DailyDifficultyTier,
+  getTierMeta,
+  clampDailyDifficulty,
+  dailyDifficultyToGenerator,
+  dailyDifficultyToTier,
+  getWeeklyDailyDifficulty,
+} from '../../shared/difficultyTiers';
+import { generateBlockDownLevel } from '../../shared/blockDownGenerator';
+import { getBankPuzzle } from './puzzleBank';
+import { clearDailyPipeline, getClosestDailyCandidate, getReadyDailyPuzzle } from './dailyPipeline';
+
+/** Max time a request may spend generating a daily live (normally the pipeline has one ready). */
+const LIVE_GENERATION_BUDGET_MS = 8000;
 import { calculatePuzzlePar } from '../../shared/puzzle';
 import { generateBacktrackingLevel } from '../../shared/backtrackingGenerator';
 
@@ -170,70 +184,6 @@ export const getCommunityPuzzles = async (): Promise<Puzzle[]> => {
 
   // Sort descending by createdAt (newest up top, oldest down below)
   return validPuzzles.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-};
-
-export type CommunitySpotlightData = {
-  title: string;
-  puzzle: Puzzle;
-  creator: string;
-  plays: number;
-  solveCount: number;
-  featuredReason: string;
-};
-
-/**
- * Get featured Community Puzzle of the Week for Splash showcase
- */
-export const getCommunitySpotlight = async (): Promise<CommunitySpotlightData | null> => {
-  try {
-    const explicitId = await redis.get('spotlight:community_weekly');
-    if (explicitId) {
-      const explicitPuzzle = await getPuzzle(explicitId);
-      if (explicitPuzzle) {
-        const stats = await getPuzzleStats(explicitId);
-        return {
-          title: explicitPuzzle.name || 'Spotlight Puzzle',
-          puzzle: explicitPuzzle,
-          creator: explicitPuzzle.author || 'Community Creator',
-          plays: stats.completions || 0,
-          solveCount: stats.completions || 0,
-          featuredReason: 'Weekly Staff Pick',
-        };
-      }
-    }
-
-    const communityPuzzles = await getCommunityPuzzles();
-    if (communityPuzzles.length > 0) {
-      const topPuzzle = communityPuzzles[0];
-      if (topPuzzle) {
-        const stats = await getPuzzleStats(topPuzzle.id);
-        return {
-          title: topPuzzle.name || 'Spotlight Puzzle',
-          puzzle: topPuzzle,
-          creator: topPuzzle.author || 'Community Creator',
-          plays: stats.completions || 0,
-          solveCount: stats.completions || 0,
-          featuredReason: 'Community Favorite',
-        };
-      }
-    }
-
-    return null;
-  } catch (err) {
-    console.error('Failed to get community spotlight:', err);
-    return null;
-  }
-};
-
-/**
- * Get all puzzles across all difficulties
- */
-export const getAllPuzzles = async (): Promise<Puzzle[]> => {
-  const difficulties: PuzzleDifficulty[] = ['tutorial', 'daily', 'easy', 'medium', 'hard', 'splash', 'custom'];
-  const allPuzzles = await Promise.all(
-    difficulties.map((d) => getPuzzlesByDifficulty(d))
-  );
-  return allPuzzles.flat();
 };
 
 /**
@@ -420,7 +370,7 @@ export const getStandardPuzzleTierForDate = (dateStr: string): { tier: number; s
 export const ensureDailyStandardPuzzle = async (
   date: string,
   dailyNumber?: number,
-  forcedTier?: number
+  forcedDifficulty10?: number
 ): Promise<Puzzle> => {
   const standardId = `daily-${date}`;
   const existingTierId = await redis.get(KEYS.DAILY_TIER_PUZZLE(date, 'standard'));
@@ -433,69 +383,33 @@ export const ensureDailyStandardPuzzle = async (
     return existingPuzzle;
   }
 
-  // Roll randomly between Tier 2, 3, 4, 5 if forcedTier is not specified
-  const CANDIDATES: DailyDifficultyTier[] = [2, 3, 4, 5];
-  const tier: DailyDifficultyTier = forcedTier !== undefined && forcedTier >= 1 && forcedTier <= 6
-    ? (forcedTier as DailyDifficultyTier)
-    : CANDIDATES[Math.floor(Math.random() * CANDIDATES.length)]!;
-
-  const meta = getTierMeta(tier);
-  const stage = meta.generatorStage;
-  const displayDifficulty = (tier === 2 || tier === 3) ? 'Medium' : 'Hard';
-  const difficultyLower = (tier === 2 || tier === 3) ? 'medium' : 'hard';
+  // Difficulty out of 10 (weekly rhythm unless forced); generator uses the 1-20 scale.
+  const difficulty10 = clampDailyDifficulty(forcedDifficulty10 ?? getWeeklyDailyDifficulty(date));
+  const tier = dailyDifficultyToTier(difficulty10);
+  const difficultyLower = tier <= 3 ? 'medium' : 'hard';
+  const displayDifficulty = `${difficulty10}/10`;
 
   await redis.set(`daily_difficulty:${date}`, difficultyLower);
   await redis.set(`daily_tier_chosen:${date}`, String(tier));
   await redis.set(`daily_format_version:${date}`, 'single_daily');
 
-  // Generate a fresh challenge puzzle (Tier 2, 3, 4, or 5) with fail-safe fallback chain
-  let generated: GeneratedPuzzle;
-  try {
-    generated = generateBacktrackingLevel(stage, 9);
-  } catch (err) {
-    console.warn(`Initial generation failed for stage ${stage} (Tier ${tier}), stepping down:`, err);
-    try {
-      generated = generateBacktrackingLevel(11, 9); // Tier 3 fallback
-    } catch (err2) {
-      console.warn('Fallback generation failed, trying Tier 2 stage 6:', err2);
-      try {
-        generated = generateBacktrackingLevel(6, 9); // Tier 2 fallback
-      } catch (err3) {
-        console.error('All procedural generation attempts failed for daily, using static safe fallback:', err3);
-        generated = {
-          width: 9,
-          height: 9,
-          player: { x: 4, y: 4 },
-          walls: [
-            { x: 1, y: 1 },
-            { x: 7, y: 1 },
-            { x: 1, y: 7 },
-            { x: 7, y: 7 },
-          ],
-          blocks: [
-            { id: 'b_red_0', color: 'red', x: 2, y: 3 },
-            { id: 'b_blue_1', color: 'blue', x: 6, y: 3 },
-            { id: 'b_green_2', color: 'green', x: 3, y: 6 },
-            { id: 'b_yellow_3', color: 'yellow', x: 5, y: 6 },
-            { id: 'b_purple_4', color: 'purple', x: 4, y: 2 },
-          ],
-          targets: [
-            { id: 't_red_0', color: 'red', x: 0, y: 3 },
-            { id: 't_blue_1', color: 'blue', x: 8, y: 3 },
-            { id: 't_green_2', color: 'green', x: 3, y: 8 },
-            { id: 't_yellow_3', color: 'yellow', x: 5, y: 8 },
-            { id: 't_purple_4', color: 'purple', x: 4, y: 0 },
-          ],
-          portals: [],
-          solutionMoves: [
-            'Up', 'Up', 'Left', 'Left', 'Down', 'Left', 'Right', 'Right', 'Right', 'Right',
-            'Down', 'Right', 'Down', 'Down', 'Left', 'Down', 'Right', 'Right', 'Down', 'Up', 'Up', 'Up', 'Up', 'Up',
-          ],
-          par: 5,
-        };
-      }
+  // 1) Puzzle pre-generated by the background pipeline; 2) a short live attempt;
+  // 3) the closest verified candidate; 4) the built-in bank. A daily always gets a puzzle.
+  const generatorDifficulty = dailyDifficultyToGenerator(difficulty10);
+  let generated: GeneratedPuzzle | null = forcedDifficulty10 === undefined ? await getReadyDailyPuzzle(date) : null;
+  if (!generated) {
+    const live = generateBlockDownLevel(generatorDifficulty, { timeBudgetMs: LIVE_GENERATION_BUDGET_MS });
+    generated = live.puzzle;
+    if (!generated) {
+      const pipelineClosest = await getClosestDailyCandidate(date);
+      const target = generatorDifficulty + 1;
+      const gap = (p: GeneratedPuzzle | null) => (p?.par === undefined ? Infinity : Math.abs(p.par - target));
+      const closest = gap(pipelineClosest) <= gap(live.closest) ? pipelineClosest : live.closest;
+      generated = closest && gap(closest) <= 2 ? closest : getBankPuzzle(generatorDifficulty);
+      console.warn(`Daily ${date}: no exact ${difficulty10}/10 puzzle in time; using par ${generated.par} fallback`);
     }
   }
+  await clearDailyPipeline(date);
 
   const name = dailyNumber ? `Daily Puzzle #${dailyNumber} · ${displayDifficulty}` : `Daily Puzzle (${date}) · ${displayDifficulty}`;
   const standardPuzzle: Puzzle = {
@@ -514,7 +428,8 @@ export const ensureDailyStandardPuzzle = async (
     playerMoves: generated.solutionMoves.slice(0, 3),
     solutionMoves: generated.solutionMoves,
     splashMovesCount: Math.min(3, generated.solutionMoves.length),
-    author: `Block Down (Tier ${tier})`,
+    author: `Block Down (${displayDifficulty})`,
+    difficultyLevel: difficulty10,
   };
 
   await createPuzzle(standardPuzzle);
@@ -640,7 +555,6 @@ export const getAllDailyTiers = async (
             par: puz.par,
             blocksCount: puz.blocks.length,
             completed: completedPuzzleIds.includes(puz.id),
-            shardsReward: meta.shardsReward,
           };
         }
         const puzzle = await ensureDailyTierLevelPuzzle(date, meta.tier);
@@ -652,7 +566,6 @@ export const getAllDailyTiers = async (
           par: puzzle.par,
           blocksCount: puzzle.blocks.length,
           completed: completedPuzzleIds.includes(puzzle.id),
-          shardsReward: meta.shardsReward,
         };
       } catch (err) {
 
@@ -665,7 +578,6 @@ export const getAllDailyTiers = async (
           par: meta.minPushes,
           blocksCount: meta.targetBlocks,
           completed: false,
-          shardsReward: meta.shardsReward,
         };
       }
     })
@@ -742,49 +654,6 @@ export const assignDailyPuzzle = async (
     }
   }
 
-  return dailyPuzzle;
-};
-
-/**
- * Assign a specific tier puzzle (easy or standard) for a given date
- */
-export const assignDailyTierPuzzle = async (
-  puzzleId: string,
-  tier: DailyTier,
-  date?: string
-): Promise<DailyPuzzle> => {
-  const properDate = getProperDateFromPuzzleId(puzzleId) || date || getTodayDate();
-  const puzzle = await getPuzzle(puzzleId);
-  if (!puzzle) {
-    throw new Error(`Puzzle not found: ${puzzleId}`);
-  }
-
-  if (tier === 'standard') {
-    return await assignDailyPuzzle(puzzleId, properDate);
-  }
-
-  // Assigning easy tier
-  await redis.set(KEYS.DAILY_TIER_PUZZLE(properDate, 'easy'), puzzleId);
-  const postId = await redis.get(`date_post:${properDate}`);
-  if (postId) {
-    await redis.set(`post_puzzle_easy:${postId}`, puzzleId);
-  }
-
-  let dailyPuzzle: DailyPuzzle;
-  const existingDaily = await redis.get(KEYS.DAILY_PUZZLE(properDate));
-  if (existingDaily) {
-    dailyPuzzle = JSON.parse(existingDaily) as DailyPuzzle;
-    dailyPuzzle.easyPuzzleId = puzzleId;
-  } else {
-    dailyPuzzle = {
-      date: properDate,
-      puzzleId: `daily-${properDate}`,
-      difficulty: 'daily',
-      assignedAt: Date.now(),
-      easyPuzzleId: puzzleId,
-    };
-  }
-  await redis.set(KEYS.DAILY_PUZZLE(properDate), JSON.stringify(dailyPuzzle));
   return dailyPuzzle;
 };
 
@@ -911,121 +780,11 @@ export const getDailyPuzzle = async (
 };
 
 /**
- * Get daily puzzle for a specific date and tier ('easy' | 'standard')
- */
-export const getDailyTierPuzzle = async (
-  date: string,
-  tier: DailyTier = 'standard'
-): Promise<(DailyPuzzle & { puzzle: Puzzle }) | null> => {
-  try {
-    if (tier === 'easy') {
-      const easyPuzzle = await ensureDailyEasyPuzzle(date);
-      const dailyData = await redis.get(KEYS.DAILY_PUZZLE(date));
-      let assignedAt = Date.now();
-      if (dailyData) {
-        try {
-          const parsed = JSON.parse(dailyData) as DailyPuzzle;
-          assignedAt = parsed.assignedAt;
-        } catch {
-          // ignore
-        }
-      }
-      return {
-        date,
-        puzzleId: easyPuzzle.id,
-        difficulty: easyPuzzle.difficulty,
-        assignedAt,
-        puzzle: easyPuzzle,
-      };
-    }
-
-    if (tier === 'standard') {
-      return await getDailyPuzzle(date);
-    }
-
-    const meta = getTierMeta(tier);
-    const tierPuzzle = await ensureDailyTierLevelPuzzle(date, meta.tier);
-    const dailyData = await redis.get(KEYS.DAILY_PUZZLE(date));
-    let assignedAt = Date.now();
-    if (dailyData) {
-      try {
-        const parsed = JSON.parse(dailyData) as DailyPuzzle;
-        assignedAt = parsed.assignedAt;
-      } catch {
-        // ignore
-      }
-    }
-    return {
-      date,
-      puzzleId: tierPuzzle.id,
-      difficulty: tierPuzzle.difficulty,
-      assignedAt,
-      puzzle: tierPuzzle,
-    };
-  } catch (err) {
-    console.error(`Error getting daily ${tier} puzzle for ${date}:`, err);
-    return null;
-  }
-};
-
-/**
- * Add a puzzle to the upcoming queue
- */
-export const addUpcomingPuzzle = async (puzzleId: string): Promise<void> => {
-  const puzzles = await getArray(KEYS.UPCOMING_PUZZLES);
-  if (!puzzles.includes(puzzleId)) {
-    puzzles.push(puzzleId);
-    await setArray(KEYS.UPCOMING_PUZZLES, puzzles);
-  }
-};
-
-/**
- * Get next puzzle from upcoming queue
- */
-export const getNextUpcomingPuzzle = async (): Promise<Puzzle | null> => {
-  const puzzles = await getArray(KEYS.UPCOMING_PUZZLES);
-  if (puzzles.length === 0) return null;
-  const nextId = puzzles[0];
-  if (!nextId) return null;
-  return getPuzzle(nextId);
-};
-
-/**
  * Get all upcoming puzzles
  */
 export const getUpcomingPuzzles = async (limit: number = 10): Promise<Puzzle[]> => {
   const ids = await getArray(KEYS.UPCOMING_PUZZLES);
   const limitedIds = ids.slice(0, Math.min(limit, 50));
-  const puzzles = await Promise.all(
-    limitedIds.map((id: string) => getPuzzle(id))
-  );
-  return puzzles.filter((p): p is Puzzle => p !== null);
-};
-
-/**
- * Remove a puzzle from upcoming and add to past
- */
-export const archivePuzzle = async (puzzleId: string): Promise<void> => {
-  // Remove from upcoming
-  const upcoming = await getArray(KEYS.UPCOMING_PUZZLES);
-  const filteredUpcoming = upcoming.filter((id: string) => id !== puzzleId);
-  await setArray(KEYS.UPCOMING_PUZZLES, filteredUpcoming);
-
-  // Add to past
-  const past = await getArray(KEYS.PAST_PUZZLES);
-  if (!past.includes(puzzleId)) {
-    past.push(puzzleId);
-    await setArray(KEYS.PAST_PUZZLES, past);
-  }
-};
-
-/**
- * Get past puzzles
- */
-export const getPastPuzzles = async (limit: number = 30): Promise<Puzzle[]> => {
-  const ids = await getArray(KEYS.PAST_PUZZLES);
-  // Get the last 'limit' items
-  const limitedIds = ids.slice(Math.max(0, ids.length - limit));
   const puzzles = await Promise.all(
     limitedIds.map((id: string) => getPuzzle(id))
   );
@@ -1219,28 +978,6 @@ export const updatePuzzleStats = async (
 };
 
 /**
- * Delete a puzzle (use with caution)
- */
-export const deletePuzzle = async (id: string): Promise<void> => {
-  const puzzle = await getPuzzle(id);
-
-  if (puzzle) {
-    await redis.del(KEYS.PUZZLE(id));
-  }
-
-  // Remove from difficulty index (check all difficulties in case of orphaned IDs)
-  const difficulties: PuzzleDifficulty[] = ['tutorial', 'daily', 'easy', 'medium', 'hard', 'splash'];
-  for (const difficulty of difficulties) {
-    const difficultyKey = KEYS.PUZZLES_BY_DIFFICULTY(difficulty);
-    const difficultyPuzzles = await getArray(difficultyKey);
-    if (difficultyPuzzles.includes(id)) {
-      const filtered = difficultyPuzzles.filter((pid: string) => pid !== id);
-      await setArray(difficultyKey, filtered);
-    }
-  }
-};
-
-/**
  * Permanently delete all puzzles of a given difficulty from the database
  */
 export const clearPuzzlesByDifficulty = async (difficulty: PuzzleDifficulty): Promise<number> => {
@@ -1352,42 +1089,6 @@ export const initializeSamplePuzzles = async (): Promise<void> => {
 };
 
 /**
- * Clear all puzzles and reset the database (Factory Reset)
- */
-export const clearAllPuzzles = async (): Promise<void> => {
-  // Clear all difficulty arrays and individual puzzles
-  const difficulties: PuzzleDifficulty[] = ['tutorial', 'daily', 'easy', 'medium', 'hard', 'splash'];
-  for (const difficulty of difficulties) {
-    const difficultyKey = KEYS.PUZZLES_BY_DIFFICULTY(difficulty);
-    const ids = await getArray(difficultyKey);
-    for (const id of ids) {
-      await redis.del(KEYS.PUZZLE(id));
-      await redis.del(KEYS.PUZZLE_STATS(id));
-    }
-    await redis.del(difficultyKey);
-  }
-
-  // Clear specific active ones
-  await redis.del(KEYS.ACTIVE_PUZZLE('splash'));
-  await redis.del(KEYS.ACTIVE_PUZZLE('tutorial'));
-
-  // Clear upcoming and past queues
-  await redis.del(KEYS.UPCOMING_PUZZLES);
-  await redis.del(KEYS.PAST_PUZZLES);
-  // Clear current daily
-  await redis.del(KEYS.CURRENT_DAILY);
-};
-
-/**
- * Set an active puzzle for a specific type
- */
-export const setActivePuzzle = async (type: 'splash' | 'tutorial', puzzleId: string): Promise<void> => {
-  const puzzle = await getPuzzle(puzzleId);
-  if (!puzzle) throw new Error(`Puzzle not found: ${puzzleId}`);
-  await redis.set(KEYS.ACTIVE_PUZZLE(type), puzzleId);
-};
-
-/**
  * Get the active puzzle for a specific type
  */
 export const getActivePuzzle = async (type: 'splash' | 'tutorial'): Promise<Puzzle | null> => {
@@ -1449,7 +1150,7 @@ export const getLeaderboard = async (puzzleId: string): Promise<LeaderboardEntry
 };
 
 /**
- * Update leaderboard with a user's completion stats if it qualifies as a record
+ * Update leaderboard with a user's first-attempt completion stats
  */
 export const updateLeaderboard = async (
   puzzleId: string,
@@ -1460,27 +1161,17 @@ export const updateLeaderboard = async (
     e => e.username.toLowerCase() === entry.username.toLowerCase()
   );
 
+  if (existingIdx !== -1) {
+    // Only a user's first attempt goes on the leaderboard
+    return;
+  }
+
   const newEntry: LeaderboardEntry = {
     ...entry,
     timestamp: Date.now(),
   };
 
-  if (existingIdx !== -1) {
-    const existing = leaderboard[existingIdx];
-    if (existing) {
-      // Determine if new score is better (lower pushes/moves/time is better)
-      const isBetter =
-        newEntry.score < existing.score ||
-        (newEntry.score === existing.score && newEntry.moveCount < existing.moveCount) ||
-        (newEntry.score === existing.score && newEntry.moveCount === existing.moveCount && newEntry.solveTime < existing.solveTime);
-
-      if (isBetter) {
-        leaderboard[existingIdx] = newEntry;
-      }
-    }
-  } else {
-    leaderboard.push(newEntry);
-  }
+  leaderboard.push(newEntry);
 
   // Sort: pushes asc, moves asc, time asc
   leaderboard.sort((a, b) => {

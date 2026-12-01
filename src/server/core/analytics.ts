@@ -35,6 +35,7 @@ const EVENT_CATEGORIES: Record<string, 'screen' | 'gameplay' | 'creator' | 'econ
   game_start: 'gameplay',
   game_solve_completed: 'gameplay',
   game_undo_used: 'gameplay',
+  game_solution_viewed: 'gameplay',
   game_reset_used: 'gameplay',
   maker_auto_generate: 'creator',
   maker_puzzle_playtested: 'creator',

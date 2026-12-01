@@ -1,43 +1,26 @@
 import { initTRPC } from '@trpc/server';
-import { TRPCError } from '@trpc/server';
 import { transformer } from '../shared/transformer';
 import { Context } from './context';
-import { calculatePuzzlePar, getSolutionHeaderTitle } from '../shared/puzzle';
+import { TRPCError } from '@trpc/server';
+import { calculatePuzzlePar, calculateStars, getSolutionHeaderTitle } from '../shared/puzzle';
+import { replaySolution } from '../shared/solutionReplay';
+import { getLegacyAwardForPlayer, getLegacyAwardsFor } from './core/legacy';
 import { context, reddit, redis } from '@devvit/web/server';
-import { countDecrement, countGet, countIncrement } from './core/count';
 import { isModerator } from './dev';
 import {
   getPuzzle,
   getPuzzlesByDifficulty,
   getPuzzleIdsByDifficulty,
-  getAllPuzzles,
-  getCurrentDailyPuzzle,
-  getDailyPuzzle,
-  getUpcomingPuzzles,
-  getPastPuzzles,
   getPuzzleStats,
   updatePuzzleStats,
   createPuzzle,
-  assignDailyPuzzle,
-  addUpcomingPuzzle,
-  archivePuzzle,
-  initializeSamplePuzzles,
-  deletePuzzle,
-  clearAllPuzzles,
-  clearPuzzlesByDifficulty,
   getActivePuzzle,
-  setActivePuzzle,
   getLeaderboard,
   updateLeaderboard,
-  getNextAvailableDailyDate,
   getPuzzleAliases,
-  addCommunityPuzzle,
   getCommunityPuzzles,
-  getCommunitySpotlight,
   ensureDailyEasyPuzzle,
   ensureDailyStandardPuzzle,
-  assignDailyTierPuzzle,
-  getDailyTierPuzzle,
   getAllDailyTiers,
   getProperDateFromPuzzleId,
   DEFAULT_FALLBACK_PUZZLE,
@@ -47,87 +30,24 @@ import {
   getCompletedPuzzles,
   markPuzzleCompleted,
   markPuzzleAttempted,
-  getUserCurrency,
-  setUserCurrency,
-  awardCurrencyForPuzzle,
   isCurrentDailyPuzzle,
-  hasClaimedDailyStartBonus,
-  checkAndAwardDailyStartBonus,
-  hasClaimedDailyShareReward,
-  checkAndAwardDailyShareReward,
   refreshUserTTL,
   getUserStars,
   recordPuzzleStars,
   getUserStreak,
   recordDailyStreak,
-  getUserPodiums,
-  getUserDistinctStats,
   recordDistinctStats,
-  getUserStreakHistory,
   UserStreakData,
 } from './core/progress';
-import { createDailyPost, getDailyPuzzleCounter, syncDailyPostsWithPuzzles, createUserPuzzlePost, getPostIdForPuzzle, createSlideMatchPost, createMainGamePost } from './core/post';
-import { createSurveyPost, getSurveyForPost, getSurveyResults, submitSurveyVote, listAllSurveys, clearAllSurveys } from './core/survey';
-import { getUserThemeStatus, purchaseTheme, setUserActiveTheme, getUserTrailStatus, purchaseTrail, setUserActiveTrail, getUserCharacterStatus, purchaseCharacter, setUserActiveCharacter, checkAndGrantCampaignRewards, grantCampaignReward, checkAndGrantStreakRewards } from './core/shop';
-import { THEMES, ALL_SHAPE_IDS, ThemeId, CHARACTERS } from '../shared/themes';
-import { TRAILS, TrailId } from '../shared/trails';
-import { getAllThemeConfigs, updateThemeConfig, resetThemeConfig } from './core/theme';
-import { getTutorialPages, saveTutorialPage, deleteTutorialPage, reorderTutorialPages, clearAllTutorialPages } from './core/howto';
-import { generateScoreHash, verifyScoreComment } from './core/scoreVerification';
-import { recordCommunitySolve, getCommunityVaultStatus } from './core/communityVault';
-import { recordAnalyticsEvent, getAnalyticsDashboardData, resetAnalyticsData } from './core/analytics';
-import {
-  registerWeeklyChallengeEntry,
-  canUserPublishWeeklyPuzzle,
-  recordWeeklyPuzzlePlay,
-  getWeeklyChallengeData,
-  finalizeWeeklyChallenge,
-  getUserWeeklyAwards,
-  checkPendingWeeklyReward,
-  claimPendingWeeklyReward,
-  clearAllWeeklyChallenges,
-} from './core/weeklyChallenge';
-import {
-  saveSlideMatchPuzzle,
-  getSlideMatchPuzzle,
-  getAllSlideMatchPuzzles,
-  deleteSlideMatchPuzzle,
-  reorderSlideMatchPuzzles,
-  clearAllSlideMatchPuzzles,
-  getSlideMatchCampaignData,
-  recordSlideMatchWin,
-  initializeSlideMatchSamples,
-  getSlideMatchEndlessStats,
-  recordSlideMatchEndlessRun,
-  getSlideMatchLeaderboard,
-  getNextScheduledSlideMatchStage,
-  setNextScheduledSlideMatchStage,
-} from './core/slideMatch';
-import {
-  getUserBookProgress,
-  setDevBookPoints,
-  awardBookPoints,
-  DAILY_PUZZLE_BOOK_POINTS,
-  DAILY_STREAK_BOOK_POINTS,
-  PUZZLE_CREATED_BOOK_POINTS,
-} from './core/bookProgress';
-import {
-  getUserStoryProgress,
-  recordChamberCompletion,
-  getStoryChamberPuzzle,
-} from './core/story';
-import { STORY_CHAPTERS, STORY_TRANSMISSIONS } from '../shared/story';
-import { Puzzle, PuzzleDifficulty, SlideMatchPuzzle, DailyTier, DailyFormatVersion, DailyTierInfo } from '../shared/types';
-import { getTierMeta, calculatePuzzleTier, isSixTierDaily } from '../shared/difficultyTiers';
+import { getDailyPuzzleCounter, getPostIdForPuzzle } from './core/post';
+import { getTutorialPages } from './core/howto';
+import { generateScoreHash } from './core/scoreVerification';
+import { recordAnalyticsEvent } from './core/analytics';
+import { Puzzle, PuzzleDifficulty, DailyTier, DailyFormatVersion, DailyTierInfo } from '../shared/types';
+import { isSixTierDaily } from '../shared/difficultyTiers';
 import { z } from 'zod';
 
-const shapeEnum = z.enum(ALL_SHAPE_IDS);
-const colorEnum = z.enum([
-  'red', 'blue', 'yellow', 'purple', 'green', 'orange',
-  'indigo', 'cyan', 'white', 'sky', 'teal', 'cobalt',
-  'emerald', 'amber', 'crimson', 'pink', 'lime', 'fuchsia', 'rose',
-  'stone', 'slate', 'gray'
-]);
+const moveDirEnum = z.enum(['Up', 'Down', 'Left', 'Right']);
 const dailyTierEnum = z.enum([
   'very-easy',
   'easy',
@@ -137,18 +57,6 @@ const dailyTierEnum = z.enum([
   'extreme',
   'standard',
 ]);
-const blockThemeConfigSchema = z.object({
-  shape: shapeEnum,
-  color: colorEnum,
-});
-const themeConfigSchema = z.object({
-  'red-heart': blockThemeConfigSchema,
-  'blue-diamond': blockThemeConfigSchema,
-  'yellow-crescent': blockThemeConfigSchema,
-  'purple-circle': blockThemeConfigSchema,
-  'green-cross': blockThemeConfigSchema,
-  'orange-square': blockThemeConfigSchema,
-});
 
 /**
  * Update user subreddit flair with current play streak
@@ -195,154 +103,20 @@ const t = initTRPC.context<Context>().create({
 export const router = t.router;
 export const publicProcedure = t.procedure;
 
-/**
- * Moderator procedure - requires the current user to be a subreddit moderator
- */
-export const moderatorProcedure = t.procedure.use(async ({ next }) => {
-  const isMod = await isModerator();
-  if (!isMod) {
-    throw new TRPCError({
-      code: 'UNAUTHORIZED',
-      message: 'You must be a subreddit moderator to access this endpoint',
-    });
-  }
-  return next();
-});
-export const devProcedure = moderatorProcedure;
-
 export const appRouter = t.router({
   init: t.router({
     get: publicProcedure.query(async () => {
-      const [count, username] = await Promise.all([
-        countGet(),
-        reddit.getCurrentUsername(),
-      ]);
+      const username = await reddit.getCurrentUsername();
+      const legacy = username ? await getLegacyAwardForPlayer(username) : { award: null, announce: false };
 
       return {
-        count,
         postId: context.postId,
+        subredditName: context.subredditName,
         username,
+        legacyAward: legacy.award,
+        announceLegacyAward: legacy.announce,
       };
     }),
-  }),
-  counter: t.router({
-    increment: publicProcedure
-      .input(z.number().optional())
-      .mutation(async ({ input }) => {
-        const { postId } = context;
-        return {
-          count: await countIncrement(input),
-          postId,
-          type: 'increment',
-        };
-      }),
-    decrement: publicProcedure
-      .input(z.number().optional())
-      .mutation(async ({ input }) => {
-        const { postId } = context;
-        return {
-          count: await countDecrement(input),
-          postId,
-          type: 'decrement',
-        };
-      }),
-    get: publicProcedure.query(async () => {
-      return await countGet();
-    }),
-  }),
-  currency: t.router({
-    get: publicProcedure.query(async () => {
-      const username = await reddit.getCurrentUsername();
-      if (!username) return { currency: 0, username: undefined };
-      const currency = await getUserCurrency(username);
-      return { currency, username };
-    }),
-    completeTutorial: publicProcedure.mutation(async () => {
-      const username = await reddit.getCurrentUsername();
-      if (!username) return { awarded: 0, newTotal: 0 };
-      const alreadyCompleted = await redis.get(`tutorial:completed:${username}`);
-      if (alreadyCompleted) {
-        const currency = await getUserCurrency(username);
-        return { awarded: 0, newTotal: currency };
-      }
-      await redis.set(`tutorial:completed:${username}`, 'true');
-      const current = await getUserCurrency(username);
-      const newTotal = current + 50;
-      await setUserCurrency(username, newTotal);
-      return { awarded: 50, newTotal };
-    }),
-  }),
-  podiums: t.router({
-    get: publicProcedure
-      .input(z.object({ username: z.string().optional() }).optional())
-      .query(async ({ input }) => {
-        const targetUsername = input?.username || (await reddit.getCurrentUsername());
-        if (!targetUsername) return { firstPlace: 0, secondPlace: 0, thirdPlace: 0 };
-        return await getUserPodiums(targetUsername);
-      }),
-  }),
-  profile: t.router({
-    getStats: publicProcedure
-      .input(z.object({ username: z.string().optional() }).optional())
-      .query(async ({ input }) => {
-        const currentLoggedInUser = await reddit.getCurrentUsername();
-        const username = input?.username || currentLoggedInUser;
-        if (!username || username === 'Player') {
-          return {
-            username: username || 'Player',
-            currentStreak: 0,
-            maxStreak: 0,
-            freezesUsedIn30Days: 0,
-            availableFreezes: 3,
-            distinctStats: {
-              totalPuzzlesSolved: 0,
-              totalTargetBlocksCompleted: 0,
-              totalBlockPushes: 0,
-              totalPieceMoves: 0,
-              totalStarsEarned: 0,
-            },
-            puzzlesCreated: 0,
-            podiums: { firstPlace: 0, secondPlace: 0, thirdPlace: 0 },
-            currency: 0,
-            streakHistory: [],
-            weeklyAwards: {
-              totalAwards: 0,
-              trophies: { firstPlace: 0, secondPlace: 0, thirdPlace: 0 },
-              totalShardsEarned: 0,
-              history: [],
-            },
-            totalDailyPuzzles: 1,
-          };
-        }
-
-        const [streak, distinctStats, podiums, currency, streakHistory, communityPuzzles, weeklyAwards, totalDailyPuzzles] = await Promise.all([
-          getUserStreak(username),
-          getUserDistinctStats(username),
-          getUserPodiums(username),
-          getUserCurrency(username),
-          getUserStreakHistory(username, 60),
-          getCommunityPuzzles(),
-          getUserWeeklyAwards(username),
-          getDailyPuzzleCounter(),
-        ]);
-
-        const userCreatedCount = communityPuzzles.filter((p) => p.author === username).length;
-
-        return {
-          username,
-          currentStreak: streak.currentStreak,
-          maxStreak: streak.maxStreak,
-          freezesUsedIn30Days: streak.freezesUsedIn30Days,
-          availableFreezes: streak.availableFreezes,
-          distinctStats,
-          puzzlesCreated: userCreatedCount,
-          podiums,
-          currency,
-          streakHistory,
-          weeklyAwards,
-          totalDailyPuzzles: totalDailyPuzzles || 1,
-        };
-      }),
   }),
   puzzle: t.router({
     /**
@@ -401,35 +175,7 @@ export const appRouter = t.router({
           }
         }
 
-        const resolveIsSlideMatchPost = async (): Promise<boolean> => {
-          if (!postId) return false;
-          const isSlideMatchFlag = await redis.get(`slidematch_post:${postId}`);
-          if (isSlideMatchFlag === 'true') {
-            return true;
-          }
-          const postObj = await reddit.getPostById(postId).catch(() => null);
-          if (postObj) {
-            const title = postObj.title?.trim().toLowerCase() || '';
-            if (
-              title.includes('slide match') ||
-              title.includes('speed runner') ||
-              title.includes('speed rush') ||
-              title.includes('endless runner')
-            ) {
-              await redis.set(`slidematch_post:${postId}`, 'true');
-              return true;
-            }
-          }
-          return false;
-        };
-
-        const isSlideMatchPost = await resolveIsSlideMatchPost();
-
         const resolveIsMainAppPost = async (p: Puzzle | null, nVal: number): Promise<boolean> => {
-          if (isSlideMatchPost) {
-            return false;
-          }
-
           if (input?.dailyNumber !== undefined) {
             return false;
           }
@@ -643,16 +389,12 @@ export const appRouter = t.router({
                 activePuzzle = easyPuzzle;
               }
 
-              const [stats, leaderboard, isCurrentDaily, claimedStartBonus, claimedShareReward] = await Promise.all([
+              const [stats, leaderboard, isCurrentDaily] = await Promise.all([
                 getPuzzleStats(activePuzzle.id),
                 getLeaderboard(activePuzzle.id),
                 isCurrentDailyPuzzle(activePuzzle.id),
-                username ? hasClaimedDailyStartBonus(username) : false,
-                username ? hasClaimedDailyShareReward(username) : false,
               ]);
               const topLeader = leaderboard && leaderboard.length > 0 ? leaderboard[0] : null;
-
-              const isMainAppPost = await resolveIsMainAppPost(directPuzzle, numVal);
 
               return {
                 puzzle: sanitizePuzzleMoves(activePuzzle),
@@ -682,8 +424,6 @@ export const appRouter = t.router({
                 standardPuzzle: sanitizePuzzleMoves(directPuzzle),
                 number: numVal,
                 fromPost: true,
-                isMainAppPost,
-                isSlideMatchPost,
                 prevPostId: prevPostId || null,
                 nextPostId: nextPostId || null,
                 maxDailyNumber: dailyNum || 1,
@@ -698,8 +438,6 @@ export const appRouter = t.router({
                   moveCount: topLeader.moveCount,
                 } : null,
                 isCurrentDaily,
-                hasClaimedDailyStartBonus: claimedStartBonus,
-                hasClaimedDailyShareReward: claimedShareReward,
               };
             }
           }
@@ -884,18 +622,12 @@ export const appRouter = t.router({
           activePuzzle = easyPuzzle;
         }
 
-        const [stats, leaderboard, isCurrentDaily, claimedStartBonus, claimedShareReward] = await Promise.all([
+        const [stats, leaderboard, isCurrentDaily] = await Promise.all([
           getPuzzleStats(activePuzzle.id),
           getLeaderboard(activePuzzle.id),
           isCurrentDailyPuzzle(activePuzzle.id),
-          username ? hasClaimedDailyStartBonus(username) : false,
-          username ? hasClaimedDailyShareReward(username) : false,
         ]);
         const topLeader = leaderboard && leaderboard.length > 0 ? leaderboard[0] : null;
-
-        const isMainAppPost = await resolveIsMainAppPost(puzzle, numVal);
-        const surveyId = postId ? await redis.get(`survey_post:${postId}`) : null;
-        const isSurveyPost = Boolean(surveyId);
 
         return {
           puzzle: sanitizePuzzleMoves(activePuzzle),
@@ -925,11 +657,6 @@ export const appRouter = t.router({
           standardPuzzle: sanitizePuzzleMoves(puzzle),
           number: numVal,
           fromPost: !!postId,
-          isMainAppPost,
-          isMainGameScreen: isMainAppPost,
-          isSlideMatchPost,
-          isSurveyPost,
-          surveyId: surveyId || undefined,
           prevPostId: prevPostId || null,
           nextPostId: nextPostId || null,
           maxDailyNumber: dailyNum || 1,
@@ -944,20 +671,8 @@ export const appRouter = t.router({
             moveCount: topLeader.moveCount,
           } : null,
           isCurrentDaily,
-          hasClaimedDailyStartBonus: claimedStartBonus,
-          hasClaimedDailyShareReward: claimedShareReward,
         };
       }),
-
-    /**
-     * Get a puzzle by ID
-     */
-    getById: publicProcedure
-      .input(z.string())
-      .query(async ({ input }) => {
-        return await getPuzzle(input);
-      }),
-
     /**
      * Get active puzzle for splash or tutorial
      */
@@ -975,49 +690,6 @@ export const appRouter = t.router({
       .query(async ({ input }) => {
         return await getPuzzlesByDifficulty(input as PuzzleDifficulty);
       }),
-
-    /**
-     * Get all puzzles across all difficulties
-     */
-    getAll: publicProcedure.query(async () => {
-      return await getAllPuzzles();
-    }),
-
-    /**
-     * Get today's daily puzzle
-     */
-    getCurrentDaily: publicProcedure.query(async () => {
-      return await getCurrentDailyPuzzle();
-    }),
-
-    /**
-     * Get daily puzzle for a specific date
-     */
-    getDaily: publicProcedure
-      .input(z.string().regex(/^\d{4}-\d{2}-\d{2}$/))
-      .query(async ({ input }) => {
-        return await getDailyPuzzle(input);
-      }),
-
-    /**
-     * Get upcoming puzzles (Moderator only)
-     */
-    getUpcoming: moderatorProcedure
-      .input(z.number().min(1).max(50).optional())
-      .query(async ({ input }) => {
-        return await getUpcomingPuzzles(input || 10);
-      }),
-
-    /**
-     * Get past puzzles
-     */
-    getPast: publicProcedure
-      .input(z.number().min(1).max(100).optional())
-      .query(async ({ input }) => {
-        return await getPastPuzzles(input || 30);
-      }),
-
-
     /**
      * Get statistics for a puzzle
      */
@@ -1033,53 +705,13 @@ export const appRouter = t.router({
     getLeaderboard: publicProcedure
       .input(z.string())
       .query(async ({ input }) => {
-        return await getLeaderboard(input);
+        const entries = await getLeaderboard(input);
+        const awards = await getLegacyAwardsFor(entries.map((e) => e.username));
+        return entries.map((e) => ({
+          ...e,
+          legacyRank: awards[e.username.replace(/^u\//i, '').trim().toLowerCase()]?.rank ?? null,
+        }));
       }),
-
-    /**
-     * Create a new puzzle (Moderator only)
-     */
-    create: moderatorProcedure
-      .input(
-        z.object({
-          id: z.string(),
-          name: z.string(),
-          difficulty: z.enum(['tutorial', 'daily', 'easy', 'medium', 'hard']),
-          width: z.number(),
-          height: z.number(),
-          player: z.object({ x: z.number(), y: z.number() }),
-          walls: z.array(z.object({ x: z.number(), y: z.number() })),
-          blocks: z.array(z.object({ id: z.string(), color: z.string(), x: z.number(), y: z.number() })),
-          targets: z.array(z.object({ id: z.string(), color: z.string(), x: z.number(), y: z.number() })),
-          portals: z.array(z.object({ id: z.string(), color: z.string(), x: z.number(), y: z.number(), dir: z.enum(['Up', 'Down', 'Left', 'Right']) })).optional(),
-          playerMoves: z.array(z.string()).optional(),
-          par: z.number().min(1).optional(),
-          splashMovesCount: z.number().min(0).optional(),
-        })
-      )
-      .mutation(async ({ input }) => {
-        const puzzle: Puzzle = {
-          ...input,
-          createdAt: Date.now(),
-        };
-        await createPuzzle(puzzle);
-        return puzzle;
-      }),
-
-    /**
-     * Assign a puzzle as the daily puzzle (Moderator only)
-     */
-    assignDaily: moderatorProcedure
-      .input(
-        z.object({
-          puzzleId: z.string(),
-          date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-        })
-      )
-      .mutation(async ({ input }) => {
-        return await assignDailyPuzzle(input.puzzleId, input.date);
-      }),
-
     /**
      * Set user's active tier selection ('very-easy' | 'easy' | 'medium' | 'hard' | 'very-hard' | 'extreme' | 'standard')
      */
@@ -1092,103 +724,30 @@ export const appRouter = t.router({
         }
         return { success: true, tier: input.tier };
       }),
-
     /**
-     * Assign a puzzle to a specific daily tier (Moderator only)
+     * Reveal the stored solution. Revealing before solving marks the attempt so it
+     * earns no rewards or leaderboard placement.
      */
-    assignDailyTier: moderatorProcedure
-      .input(
-        z.object({
-          puzzleId: z.string(),
-          tier: dailyTierEnum,
-          date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-        })
-      )
+    getSolution: publicProcedure
+      .input(z.object({ puzzleId: z.string() }))
       .mutation(async ({ input }) => {
-        return await assignDailyTierPuzzle(input.puzzleId, input.tier, input.date);
-      }),
-
-    /**
-     * Get daily puzzle for a specific date and tier
-     */
-    getDailyTier: publicProcedure
-      .input(
-        z.object({
-          date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-          tier: dailyTierEnum,
-        })
-      )
-      .query(async ({ input }) => {
-        return await getDailyTierPuzzle(input.date, input.tier);
-      }),
-
-    /**
-     * Get past daily puzzles
-     */
-    getPastDailyPuzzles: publicProcedure.query(async () => {
-      const allDaily = await getPuzzlesByDifficulty('daily');
-      const today = new Date().toISOString().split('T')[0] || '';
-
-      return allDaily
-        .filter(p => {
-          if (p.id.includes('easy')) return false;
-          // ID format is expected to be daily-YYYY-MM-DD
-          const parts = p.id.split('daily-');
-          if (parts.length < 2) return false;
-          const dateStr = parts[1] || '';
-          if (!dateStr || !today) return false;
-          // Keep only puzzles before today
-          return dateStr < today;
-        })
-        .sort((a, b) => b.id.localeCompare(a.id)); // Newest past puzzles first
-    }),
-
-    /**
-     * Get featured Community Puzzle of the Week for Spotlight
-     */
-    getCommunitySpotlight: publicProcedure.query(async () => {
-      return await getCommunitySpotlight();
-    }),
-
-    /**
-     * Add a puzzle to the upcoming queue (Moderator only)
-     */
-    addUpcoming: moderatorProcedure
-      .input(z.string())
-      .mutation(async ({ input }) => {
-        await addUpcomingPuzzle(input);
-        return { success: true };
-      }),
-
-    /**
-     * Archive a puzzle to past puzzles (Moderator only)
-     */
-    archive: moderatorProcedure
-      .input(z.string())
-      .mutation(async ({ input }) => {
-        await archivePuzzle(input);
-        return { success: true };
-      }),
-
-    /**
-     * Update puzzle statistics
-     */
-    updateStats: publicProcedure
-      .input(
-        z.object({
-          puzzleId: z.string(),
-          attempts: z.number().optional(),
-          completions: z.number().optional(),
-          scores: z.array(z.number()).optional(),
-        })
-      )
-      .mutation(async ({ input }) => {
-        await updatePuzzleStats(input.puzzleId, {
-          attempts: input.attempts,
-          completions: input.completions,
-          scores: input.scores,
-        });
-        return { success: true };
+        const puzzle = await getPuzzle(input.puzzleId);
+        if (!puzzle) {
+          throw new TRPCError({ code: 'NOT_FOUND', message: 'Puzzle not found' });
+        }
+        const moves = puzzle.solutionMoves && puzzle.solutionMoves.length > 0 ? puzzle.solutionMoves : [];
+        const username = await reddit.getCurrentUsername();
+        let markedRevealed = false;
+        if (username && moves.length > 0) {
+          const completed = await getCompletedPuzzles(username);
+          if (!completed.includes(input.puzzleId)) {
+            await redis.set(`solution_revealed:${input.puzzleId}:${username}`, '1');
+            await redis.expire(`solution_revealed:${input.puzzleId}:${username}`, 60 * 60 * 24 * 30);
+            markedRevealed = true;
+          }
+        }
+        const par = typeof puzzle.par === 'number' && puzzle.par > 0 ? puzzle.par : calculatePuzzlePar(puzzle);
+        return { moves, par, markedRevealed };
       }),
 
     /**
@@ -1199,21 +758,15 @@ export const appRouter = t.router({
       .mutation(async ({ input }) => {
         const username = await reddit.getCurrentUsername();
         let shouldIncrement = true;
-        let startBonus = 0;
         if (username) {
           shouldIncrement = await markPuzzleAttempted(username, input.puzzleId);
-          const bonusRes = await checkAndAwardDailyStartBonus(username, input.puzzleId);
-          if (bonusRes.awarded) {
-            startBonus = bonusRes.amount;
-          }
         }
         if (shouldIncrement) {
           await updatePuzzleStats(input.puzzleId, {
             attempts: 1,
           });
         }
-        await recordWeeklyPuzzlePlay(input.puzzleId, false, 0, 0, username || undefined);
-        return { success: true, recorded: shouldIncrement, startBonus };
+        return { success: true, recorded: shouldIncrement };
       }),
 
     /**
@@ -1223,16 +776,36 @@ export const appRouter = t.router({
       .input(
         z.object({
           puzzleId: z.string(),
-          score: z.number(),
+          // The player's move list; the server replays it to verify the solve and count pushes.
+          moves: z.array(moveDirEnum).min(1).max(5000),
           solveTime: z.number().optional(),
-          moveCount: z.number().optional(),
-          stars: z.number().min(1).max(3).optional(),
         })
       )
       .mutation(async ({ input }) => {
         const { postId } = context;
         const rawUsername = await reddit.getCurrentUsername();
         const effectiveUser = rawUsername || 'Player';
+
+        const puzzleForVerify = await getPuzzle(input.puzzleId);
+        if (!puzzleForVerify) {
+          throw new TRPCError({ code: 'NOT_FOUND', message: 'Puzzle not found' });
+        }
+        const verified = replaySolution(puzzleForVerify, input.moves);
+        if (!verified.solved) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'Submitted moves do not solve this puzzle' });
+        }
+        const verifiedPar =
+          typeof puzzleForVerify.par === 'number' && puzzleForVerify.par > 0
+            ? puzzleForVerify.par
+            : calculatePuzzlePar(puzzleForVerify);
+        const score = verified.pushes;
+        const moveCount = verified.movesUsed;
+        const verifiedStars = calculateStars(score, verifiedPar);
+        // Each tile step takes at least ~120ms in the client; don't accept faster times.
+        const solveTime = Math.max(Math.round(input.solveTime ?? 0), Math.ceil(moveCount * 0.1), 1);
+        const solutionRevealed = rawUsername
+          ? Boolean(await redis.get(`solution_revealed:${input.puzzleId}:${rawUsername}`))
+          : false;
 
         const aliases = await getPuzzleAliases(input.puzzleId);
         if (postId && !aliases.includes(postId)) {
@@ -1243,113 +816,90 @@ export const appRouter = t.router({
         const result = await markPuzzleCompleted(effectiveUser, input.puzzleId, aliases);
         const isNewCompletion = result.isNew;
 
-        await recordWeeklyPuzzlePlay(
-          input.puzzleId,
-          true,
-          input.score,
-          input.solveTime || 10000,
-          rawUsername || 'Player'
-        );
-
-        let rewardedAmount = 0;
-        let starReward = 0;
-        let stars = input.stars || 1;
+        let stars: number = verifiedStars;
         let streakResult: {
           currentStreak: number;
           maxStreak: number;
           isNewDay: boolean;
-          streakBonus: number;
           isMilestone: boolean;
           milestoneText?: string | undefined;
         } = {
           currentStreak: 0,
           maxStreak: 0,
           isNewDay: false,
-          streakBonus: 0,
           isMilestone: false,
         };
-        let streakRewards: Awaited<ReturnType<typeof checkAndGrantStreakRewards>> = [];
 
-        if (rawUsername && !isCustomPuzzle) {
-          const isDaily = (await isCurrentDailyPuzzle(input.puzzleId)) || input.puzzleId.startsWith('daily-');
-          const puzzleObj = await getPuzzle(input.puzzleId);
+        if (rawUsername && !isCustomPuzzle && !solutionRevealed) {
+          const puzzleObj = puzzleForVerify;
 
-          if (isNewCompletion) {
-            let tierReward: number | undefined;
-            if (isDaily && puzzleObj) {
-              const tierMeta = getTierMeta(calculatePuzzleTier(puzzleObj));
-              tierReward = tierMeta.shardsReward;
-            }
-            rewardedAmount = await awardCurrencyForPuzzle(rawUsername, input.puzzleId, tierReward);
-          }
-
-          // Award Lichtenberg book points for daily puzzle completion (+20 points)
-          if (isDaily) {
-            await awardBookPoints(rawUsername, DAILY_PUZZLE_BOOK_POINTS, `daily-puzzle:${input.puzzleId}`);
-          }
-
-          if (input.stars) {
-            const starRec = await recordPuzzleStars(rawUsername, input.puzzleId, input.stars);
-            starReward = starRec.starReward;
-            stars = starRec.currentStars;
-          }
+          const starRec = await recordPuzzleStars(rawUsername, input.puzzleId, verifiedStars);
+          stars = starRec.currentStars;
 
           streakResult = await recordDailyStreak(rawUsername);
-          if (streakResult.isNewDay) {
-            await awardBookPoints(
-              rawUsername,
-              DAILY_STREAK_BOOK_POINTS,
-              `daily-streak:${new Date().toISOString().slice(0, 10)}`
-            );
-          }
 
           const targetCount = puzzleObj?.targets?.length || 0;
 
           await recordDistinctStats(rawUsername, {
             targetBlocksCompleted: targetCount,
-            blockPushes: input.score,
-            pieceMoves: input.moveCount || 0,
+            blockPushes: score,
+            pieceMoves: moveCount,
           });
 
           if (streakResult.currentStreak > 0) {
             await updateUserStreakFlair(rawUsername, streakResult.currentStreak);
-            streakRewards = await checkAndGrantStreakRewards(rawUsername, streakResult.currentStreak);
           }
         }
 
-        // Update puzzle leaderboard across all puzzle key aliases
-        for (const keyId of aliases) {
-          await updateLeaderboard(keyId, {
-            username: effectiveUser,
-            score: input.score,
-            solveTime: input.solveTime || 0,
-            moveCount: input.moveCount || 0,
-          });
+        // Revealed-solution solves still count toward the streak, but earn no rewards or ranking.
+        if (rawUsername && solutionRevealed) {
+          streakResult = await recordDailyStreak(rawUsername);
+        }
+
+        // Only signed-in players who solved without revealing the solution are ranked,
+        // and only on their first completion (replays do not update the leaderboard).
+        if (rawUsername && !solutionRevealed && isNewCompletion) {
+          for (const keyId of aliases) {
+            await updateLeaderboard(keyId, {
+              username: rawUsername,
+              score,
+              solveTime,
+              moveCount,
+            });
+          }
+        }
+
+        if (rawUsername) {
+          const verifiedKey = `verified_score:${input.puzzleId}:${rawUsername}`;
+          const prev = await redis.get(verifiedKey);
+          const prevScore = prev ? (JSON.parse(prev) as { pushes: number }).pushes : Infinity;
+          if (score <= prevScore) {
+            await redis.set(
+              verifiedKey,
+              JSON.stringify({ pushes: score, moves: moveCount, solveTime, stars: verifiedStars, par: verifiedPar, solutionRevealed })
+            );
+            await redis.expire(verifiedKey, 60 * 60 * 24 * 30);
+          }
         }
 
         // Update puzzle stats across all puzzle key aliases (only +1 completion for NEW completions)
         await updatePuzzleStats(input.puzzleId, {
           completions: isNewCompletion ? 1 : 0,
-          scores: [input.score],
-          times: input.solveTime ? [input.solveTime] : undefined,
-          moves: input.moveCount ? [input.moveCount] : undefined,
+          scores: [score],
+          times: [solveTime],
+          moves: [moveCount],
         });
-
-        // Contribute solve to weekly Subreddit Co-Op Community Vault
-        if (isNewCompletion) {
-          void recordCommunitySolve();
-        }
 
         return {
           success: true,
           newCompletion: isNewCompletion,
-          rewardedAmount: rewardedAmount + starReward + streakResult.streakBonus,
-          baseReward: rewardedAmount,
-          starReward,
           stars,
           streak: streakResult,
-          unlockedStreakRewards: streakRewards,
           username: effectiveUser,
+          pushes: score,
+          moveCount,
+          par: verifiedPar,
+          solutionRevealed,
         };
       }),
 
@@ -1364,11 +914,12 @@ export const appRouter = t.router({
           puzzleNumber: z.number().optional(),
           difficulty: z.string().optional(),
           dailyTier: z.string().optional(),
-          pushes: z.number(),
-          par: z.number(),
-          moves: z.number(),
-          solveTime: z.number(),
-          stars: z.number(),
+          // Score numbers sent by the client are ignored; the verified record is used instead.
+          pushes: z.number().optional(),
+          par: z.number().optional(),
+          moves: z.number().optional(),
+          solveTime: z.number().optional(),
+          stars: z.number().optional(),
           streak: z.number().optional(),
           blockOrderEmojis: z.string().optional(),
           userComment: z.string().max(500).optional(),
@@ -1383,6 +934,27 @@ export const appRouter = t.router({
           };
         }
 
+        if (!input.puzzleId) {
+          return { success: false, reason: 'Missing puzzle to share a score for.' };
+        }
+        const verifiedRaw = await redis.get(`verified_score:${input.puzzleId}:${username}`);
+        if (!verifiedRaw) {
+          return { success: false, reason: 'Finish the puzzle first to share a verified score.' };
+        }
+        const verifiedScore = JSON.parse(verifiedRaw) as {
+          pushes: number;
+          moves: number;
+          solveTime: number;
+          stars: number;
+          par: number;
+          solutionRevealed?: boolean;
+        };
+        const pushes = verifiedScore.pushes;
+        const movesTaken = verifiedScore.moves;
+        const solveTimeSec = verifiedScore.solveTime;
+        const starsEarned = verifiedScore.solutionRevealed ? 1 : verifiedScore.stars;
+        const parValue = verifiedScore.par;
+
         const formatTime = (sec: number) => {
           if (sec < 60) return `${sec}s`;
           const m = Math.floor(sec / 60);
@@ -1393,14 +965,16 @@ export const appRouter = t.router({
         const verificationCode = generateScoreHash({
           puzzleId: input.puzzleId || 'p',
           username: username || 'anon',
-          pushes: input.pushes,
-          moves: input.moves,
-          solveTime: input.solveTime,
-          stars: input.stars,
+          pushes,
+          moves: movesTaken,
+          solveTime: solveTimeSec,
+          stars: starsEarned,
           blockOrderEmojis: input.blockOrderEmojis,
         });
 
-        const ratingText = input.stars === 3 ? '⭐⭐⭐ (Par Master)' : input.stars === 2 ? '⭐⭐ (Great Job)' : '⭐ (Completed)';
+        const ratingText = verifiedScore.solutionRevealed
+          ? '💡 (Solved with the solution shown)'
+          : starsEarned === 3 ? '⭐⭐⭐ (Par Master)' : starsEarned === 2 ? '⭐⭐ (Great Job)' : '⭐ (Completed)';
         const streakLine = input.streak && input.streak > 0 ? `- 🔥 **Streak**: ${input.streak} Days\n` : '';
         const blockOrderLine = input.blockOrderEmojis && input.blockOrderEmojis.trim()
           ? `- 🧩 **Block Order**: >! ${input.blockOrderEmojis.trim()} !<\n`
@@ -1416,9 +990,9 @@ export const appRouter = t.router({
         const scoreSummary = `### **${headerTitle}**\n\n` +
           `**${input.title}**\n` +
           `- ⭐ **Rating**: ${ratingText}\n` +
-          `- 🚀 **Pushes**: **${input.pushes}** / ${input.par} Par\n` +
-          `- 👣 **Moves**: ${input.moves} steps\n` +
-          `- ⏱️ **Solve Time**: ${formatTime(input.solveTime)}\n` +
+          `- 🚀 **Pushes**: **${pushes}** / ${parValue} Par\n` +
+          `- 👣 **Moves**: ${movesTaken} steps\n` +
+          `- ⏱️ **Solve Time**: ${formatTime(solveTimeSec)}\n` +
           blockOrderLine +
           streakLine +
           `\n\`HASH • ${verificationCode}\``;
@@ -1515,13 +1089,10 @@ export const appRouter = t.router({
             };
           }
 
-          const shareReward = await checkAndAwardDailyShareReward(username);
-
           return {
             success: true,
             commentId: comment.id,
             permalink: comment.permalink,
-            shardsAwarded: shareReward.amount,
           };
         } catch (err: unknown) {
           const errMsg = err instanceof Error ? err.message : String(err);
@@ -1532,273 +1103,6 @@ export const appRouter = t.router({
           };
         }
       }),
-
-    /**
-     * Verify a solution score hash code (Developer / Moderator only)
-     */
-    verifyHash: moderatorProcedure
-      .input(
-        z.object({
-          commentText: z.string().optional(),
-          puzzleId: z.string().optional(),
-          username: z.string().optional(),
-          pushes: z.number().optional(),
-          moves: z.number().optional(),
-          solveTime: z.number().optional(),
-          stars: z.number().optional(),
-          blockOrderEmojis: z.string().optional(),
-          providedCode: z.string().optional(),
-        })
-      )
-      .query(async ({ input }) => {
-        const text = input.commentText || '';
-        const currentLoggedInUser = (await reddit.getCurrentUsername()) || '';
-
-        let puzzleIdsToTest: string[] = [];
-        if (input.puzzleId && input.puzzleId.trim()) {
-          puzzleIdsToTest.push(input.puzzleId.trim());
-        } else {
-          const todayDateStr = new Date().toISOString().split('T')[0];
-          const allDbPuzzles = await getAllPuzzles();
-          const dbPuzzleIds = allDbPuzzles.map((p) => p.id);
-          puzzleIdsToTest = Array.from(new Set(['p', `daily-${todayDateStr}`, todayDateStr || '', ...dbPuzzleIds]));
-        }
-
-        const verification = verifyScoreComment({
-          text,
-          commentAuthor: input.username || currentLoggedInUser,
-          puzzleIdCandidates: puzzleIdsToTest,
-        });
-
-        const matchedPuzzleId = verification.matchedPuzzleId || puzzleIdsToTest[0] || 'p';
-        const matchedUsername = verification.matchedUsername || input.username || currentLoggedInUser || 'anon';
-        const providedCode = verification.claimedCode || input.providedCode || '';
-
-        let isRecordedInDb = false;
-        if (matchedPuzzleId && matchedUsername) {
-          try {
-            const completedPuzzles = await getCompletedPuzzles(matchedUsername);
-            isRecordedInDb = completedPuzzles.includes(matchedPuzzleId);
-          } catch (err) {
-            console.warn('Failed to check DB completion record:', err);
-          }
-        }
-
-        const payload = `${matchedPuzzleId}:${matchedUsername}:${verification.parsed.pushes}:${verification.parsed.moves}:${verification.parsed.solveTime}:${verification.parsed.stars}:${verification.parsed.blockOrderEmojis}`;
-
-        return {
-          isValid: verification.isLegit,
-          expectedCode: verification.expectedCode || generateScoreHash({
-            puzzleId: matchedPuzzleId,
-            username: matchedUsername,
-            pushes: verification.parsed.pushes,
-            moves: verification.parsed.moves,
-            solveTime: verification.parsed.solveTime,
-            stars: verification.parsed.stars,
-            blockOrderEmojis: verification.parsed.blockOrderEmojis,
-          }),
-          providedCode,
-          matchedPuzzleId,
-          matchedUsername,
-          isRecordedInDb,
-          payload,
-          parsed: {
-            username: matchedUsername,
-            pushes: verification.parsed.pushes,
-            moves: verification.parsed.moves,
-            solveTime: verification.parsed.solveTime,
-            stars: verification.parsed.stars,
-            blockOrderEmojis: verification.parsed.blockOrderEmojis,
-          },
-        };
-      }),
-
-    /**
-     * Initialize sample puzzles (Moderator only)
-     */
-    initializeSamples: moderatorProcedure.mutation(async () => {
-      await initializeSamplePuzzles();
-      return { success: true };
-    }),
-    /**
-     * Delete a puzzle (Moderator only)
-     */
-    delete: moderatorProcedure
-      .input(z.string())
-      .mutation(async ({ input }) => {
-        await deletePuzzle(input);
-        return { success: true };
-      }),
-
-    /**
-     * Clear all puzzles (Moderator only)
-     */
-    clearAll: moderatorProcedure.mutation(async () => {
-      await clearAllPuzzles();
-      return { success: true };
-    }),
-
-    /**
-     * Get the daily puzzle counter (which number today's puzzle is)
-     */
-    getDailyNumber: publicProcedure.query(async () => {
-      return await getDailyPuzzleCounter();
-    }),
-
-    /**
-     * Publish a custom user puzzle to Reddit as an individual post
-     */
-    publishCustomPuzzle: publicProcedure
-      .input(
-        z.object({
-          name: z.string(),
-          startPos: z.object({ x: z.number(), y: z.number() }),
-          walls: z.array(z.object({ x: z.number(), y: z.number() })),
-          blocks: z.array(
-            z.object({
-              id: z.string(),
-              color: z.string(),
-              x: z.number(),
-              y: z.number(),
-            })
-          ),
-          targets: z.array(
-            z.object({
-              id: z.string(),
-              color: z.string(),
-              x: z.number(),
-              y: z.number(),
-            })
-          ),
-          portals: z.array(
-            z.object({
-              id: z.string(),
-              color: z.string(),
-              x: z.number(),
-              y: z.number(),
-              dir: z.enum(['Up', 'Down', 'Left', 'Right']),
-            })
-          ),
-          solutionMoves: z.array(z.string()),
-          par: z.number(),
-          theme: z.string().optional(),
-          character: z.string().optional(),
-        })
-      )
-      .mutation(async ({ input }) => {
-        const puzzleId = `custom-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
-
-        const username = await reddit.getCurrentUsername();
-        const authorName = username ? (username.startsWith('u/') ? username : `u/${username}`) : 'u/Player';
-
-        // Enforce 1 puzzle post per weekly cycle limit
-        const canPublishStatus = await canUserPublishWeeklyPuzzle(authorName);
-        if (!canPublishStatus.canPublish) {
-          throw new TRPCError({
-            code: 'FORBIDDEN',
-            message: 'You can only post one puzzle each week. You have already submitted an entry for next week\'s competition!',
-          });
-        }
-
-        const challengeTitle = 'Player Made Puzzle';
-
-        const puzzleData: Puzzle = {
-          id: puzzleId,
-          name: challengeTitle,
-          difficulty: 'custom',
-          width: 9,
-          height: 9,
-          player: input.startPos,
-          walls: input.walls,
-          blocks: input.blocks.map((b) => ({
-            id: b.id,
-            color: b.color,
-            x: b.x,
-            y: b.y,
-          })),
-          targets: input.targets.map((t) => ({
-            id: t.id,
-            color: t.color,
-            x: t.x,
-            y: t.y,
-          })),
-          portals: input.portals.map((p) => ({
-            id: p.id,
-            color: p.color,
-            x: p.x,
-            y: p.y,
-            dir: p.dir,
-          })),
-          playerMoves: input.solutionMoves,
-          par: input.par,
-          createdAt: Date.now(),
-          author: authorName,
-          theme: input.theme,
-          character: input.character,
-        };
-
-        await createPuzzle(puzzleData);
-        await addCommunityPuzzle(puzzleId);
-        await registerWeeklyChallengeEntry(authorName, puzzleId, puzzleData);
-
-        if (username) {
-          await awardBookPoints(username, PUZZLE_CREATED_BOOK_POINTS, `puzzle-published:${puzzleId}`);
-          const todayStr = new Date().toISOString().slice(0, 10);
-          const createLockKey = `user_book_lock:puzzle-published-today:${todayStr}:${username}`;
-          await redis.set(createLockKey, 'true');
-          await redis.expire(createLockKey, 24 * 60 * 60);
-        }
-
-        const post = await createUserPuzzlePost(puzzleId, challengeTitle);
-
-        if (post?.id) {
-          const rawId = post.id.replace(/^t3_/, '');
-          puzzleData.postId = post.id;
-          await createPuzzle(puzzleData);
-          await redis.set(`puzzle_post:${puzzleId}`, post.id);
-          await redis.set(`post_puzzle:${post.id}`, puzzleId);
-          await redis.set(`post_puzzle:t3_${rawId}`, puzzleId);
-          await redis.set(`post_puzzle:${rawId}`, puzzleId);
-        }
-
-        await recordAnalyticsEvent(username, 'maker_puzzle_published');
-
-        return {
-          success: true,
-          puzzleId,
-          postId: post?.id,
-          postUrl: post?.url,
-        };
-      }),
-
-    /**
-     * Get community player-made puzzles sorted with newest up top and oldest down below
-     */
-    getCommunityPuzzles: publicProcedure.query(async () => {
-      const username = await reddit.getCurrentUsername();
-      const rawPuzzles = await getCommunityPuzzles();
-      const completedPuzzles = username ? await getCompletedPuzzles(username) : [];
-
-      const puzzlesWithStats = await Promise.all(
-        rawPuzzles.map(async (puzzle) => {
-          if (!puzzle.postId) {
-            const mappedPostId = await redis.get(`puzzle_post:${puzzle.id}`);
-            if (mappedPostId) {
-              puzzle.postId = mappedPostId;
-            }
-          }
-          const stats = await getPuzzleStats(puzzle.id);
-          return {
-            puzzle,
-            isCompleted: completedPuzzles.includes(puzzle.id),
-            totalCompletions: stats?.totalCompletions || 0,
-          };
-        })
-      );
-
-      return puzzlesWithStats;
-    }),
-
   }),
   campaign: t.router({
     /**
@@ -1851,84 +1155,12 @@ export const appRouter = t.router({
           ])
           : [[], {}, { currentStreak: 0, maxStreak: 0, lastSolvedDate: null }];
 
-      if (username) {
-        await checkAndGrantCampaignRewards(username, completed, campaignPuzzles);
-      }
-
       return {
         puzzles: campaignPuzzles,
         completedIds: completed,
         stars,
         streak,
       };
-    }),
-
-    /**
-     * Mark a puzzle as completed for the current user
-     */
-    markCompleted: publicProcedure
-      .input(z.string())
-      .mutation(async ({ input }) => {
-        const username = await reddit.getCurrentUsername();
-        if (!username) {
-          throw new TRPCError({
-            code: 'UNAUTHORIZED',
-            message: 'Must be logged in to save progress'
-          });
-        }
-        const result = await markPuzzleCompleted(username, input);
-        let rewardedAmount = 0;
-        if (result.isNew) {
-          rewardedAmount = await awardCurrencyForPuzzle(username, input);
-        }
-
-        // Fetch full campaign list to evaluate tier reward unlocks
-        const [easyIds, mediumIds, hardIds] = await Promise.all([
-          getPuzzleIdsByDifficulty('easy'),
-          getPuzzleIdsByDifficulty('medium'),
-          getPuzzleIdsByDifficulty('hard'),
-        ]);
-        const combinedIds = [...easyIds.slice(0, 20), ...mediumIds.slice(0, 20), ...hardIds.slice(0, 20)];
-        const puzzles = await Promise.all(combinedIds.map((id) => getPuzzle(id)));
-        const campaignPuzzles = puzzles
-          .filter((p): p is Puzzle => p !== null)
-          .filter((p) => p.difficulty === 'easy' || p.difficulty === 'medium' || p.difficulty === 'hard')
-          .map((p) => ({ id: p.id, difficulty: p.difficulty as 'easy' | 'medium' | 'hard' }));
-
-        const unlockedRewards = await checkAndGrantCampaignRewards(username, result.completed, campaignPuzzles);
-
-        return {
-          completed: result.completed,
-          isNew: result.isNew,
-          rewardedAmount,
-          unlockedRewards,
-        };
-      }),
-  }),
-  progress: t.router({
-    /**
-     * Get the current user's daily streak
-     */
-    getStreak: publicProcedure.query(async () => {
-      const username = await reddit.getCurrentUsername();
-      if (!username) return { currentStreak: 0, maxStreak: 0, lastSolvedDate: null };
-      return await getUserStreak(username);
-    }),
-    /**
-     * Get the user's star ratings across all puzzles
-     */
-    getStars: publicProcedure.query(async () => {
-      const username = await reddit.getCurrentUsername();
-      if (!username) return {};
-      return await getUserStars(username);
-    }),
-    /**
-     * Check if user has claimed today's daily share score reward
-     */
-    hasClaimedShareReward: publicProcedure.query(async () => {
-      const username = await reddit.getCurrentUsername();
-      if (!username) return false;
-      return await hasClaimedDailyShareReward(username);
     }),
   }),
   subreddit: t.router({
@@ -1941,21 +1173,6 @@ export const appRouter = t.router({
       const username = await reddit.getCurrentUsername();
       if (username) {
         await redis.set(`user_subscribed:${username}`, 'true');
-        await grantCampaignReward(username, 'theme', 'retro');
-        await grantCampaignReward(username, 'character', 'retro');
-        await refreshUserTTL(username);
-      }
-      return { success: true };
-    }),
-    unsubscribe: publicProcedure.mutation(async () => {
-      try {
-        await reddit.unsubscribeFromCurrentSubreddit();
-      } catch (err) {
-        console.warn('unsubscribeFromCurrentSubreddit notice (safe fallback for dev/test environment):', err);
-      }
-      const username = await reddit.getCurrentUsername();
-      if (username) {
-        await redis.set(`user_subscribed:${username}`, 'false');
         await refreshUserTTL(username);
       }
       return { success: true };
@@ -1968,72 +1185,6 @@ export const appRouter = t.router({
       return { subscribed: val === 'true' };
     }),
   }),
-  story: t.router({
-    /**
-     * Get player's current story progress
-     */
-    getProgress: publicProcedure.query(async () => {
-      const username = await reddit.getCurrentUsername();
-      return await getUserStoryProgress(username || '');
-    }),
-
-    /**
-     * Get a specific story chamber puzzle (topology sanitized for door exit/entry)
-     */
-    getChamber: publicProcedure
-      .input(
-        z.object({
-          chapter: z.number().min(1).max(4),
-          chamber: z.number().min(1).max(10),
-        })
-      )
-      .query(async ({ input }) => {
-        const puzzle = await getStoryChamberPuzzle(input.chapter, input.chamber);
-        if (!puzzle) {
-          throw new TRPCError({
-            code: 'NOT_FOUND',
-            message: `Chamber ${input.chapter}-${input.chamber} could not be loaded`,
-          });
-        }
-
-        const chapterConfig = STORY_CHAPTERS.find((c) => c.chapterNumber === input.chapter);
-
-        // Check if there is intro or milestone dialogue
-        let dialogueKey: string | undefined = undefined;
-        if (input.chamber === 1) dialogueKey = `ch${input.chapter}_intro`;
-        if (input.chapter === 1 && input.chamber === 5) dialogueKey = 'ch1_mid';
-        if (input.chamber === 10) dialogueKey = `ch${input.chapter}_boss`;
-
-        const dialogue = dialogueKey ? STORY_TRANSMISSIONS[dialogueKey] : undefined;
-
-        return {
-          puzzle,
-          chapter: chapterConfig,
-          dialogue,
-        };
-      }),
-
-    /**
-     * Record chamber completion, advance chapter/chamber, and unlock milestone rewards
-     */
-    completeChamber: publicProcedure
-      .input(
-        z.object({
-          chapter: z.number().min(1).max(4),
-          chamber: z.number().min(1).max(10),
-          stars: z.number().min(1).max(3),
-        })
-      )
-      .mutation(async ({ input }) => {
-        const username = await reddit.getCurrentUsername();
-        return await recordChamberCompletion(
-          username || '',
-          input.chapter,
-          input.chamber,
-          input.stars
-        );
-      }),
-  }),
   dev: t.router({
     /**
      * Check if current user is a subreddit moderator
@@ -2044,801 +1195,11 @@ export const appRouter = t.router({
       const { postId } = context;
       return { isModerator: isMod, username, currentPostId: postId || null };
     }),
-
-    /**
-     * Get the mapped puzzle and number for a given date (Dev only)
-     */
-    getPostMappingByDate: devProcedure
-      .input(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }))
-      .query(async ({ input }) => {
-        const postId = await redis.get(`date_post:${input.date}`);
-        if (!postId) {
-          return { postId: null, puzzleId: null, number: null };
-        }
-        const [puzzleId, storedNum] = await Promise.all([
-          redis.get(`post_puzzle:${postId}`),
-          redis.get(`post_number:${postId}`),
-        ]);
-        return {
-          postId,
-          puzzleId: puzzleId || null,
-          number: storedNum ? parseInt(storedNum, 10) : null,
-        };
-      }),
-
-    /**
-     * Set the mapped puzzle and number for a given date (Dev only)
-     */
-    setPostMappingByDate: devProcedure
-      .input(
-        z.object({
-          date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-          puzzleId: z.string().min(1),
-          number: z.number().optional(),
-        })
-      )
-      .mutation(async ({ input }) => {
-        const postId = await redis.get(`date_post:${input.date}`);
-        if (!postId) {
-          throw new TRPCError({
-            code: 'NOT_FOUND',
-            message: `No post found associated with the date ${input.date}`,
-          });
-        }
-        await redis.set(`post_puzzle:${postId}`, input.puzzleId);
-        await redis.set(`puzzle_post:${input.puzzleId}`, postId);
-        if (input.number !== undefined) {
-          const oldNum = await redis.get(`post_number:${postId}`);
-          if (oldNum) {
-            await redis.del(`number_post:${oldNum}`);
-          }
-          await redis.set(`post_number:${postId}`, input.number.toString());
-          await redis.set(`number_post:${input.number}`, postId);
-        }
-        return { success: true, postId };
-      }),
-
-    /**
-     * Create or publish the daily post for a chosen puzzle (Dev only)
-     */
-    createDailyPost: devProcedure
-      .input(
-        z.object({
-          puzzleId: z.string().min(1),
-          date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-        })
-      )
-      .mutation(async ({ input }) => {
-        return await createDailyPost(input.puzzleId, input.date);
-      }),
-
-    /**
-     * Create a new puzzle (Dev only)
-     */
-    createPuzzle: devProcedure
-      .input(
-        z.object({
-          id: z.string().min(1),
-          name: z.string().min(1),
-          difficulty: z.enum(['tutorial', 'daily', 'easy', 'medium', 'hard', 'splash']),
-          width: z.number(),
-          height: z.number(),
-          player: z.object({ x: z.number(), y: z.number() }),
-          walls: z.array(z.object({ x: z.number(), y: z.number() })),
-          blocks: z.array(z.object({ id: z.string(), color: z.string(), x: z.number(), y: z.number() })),
-          targets: z.array(z.object({ id: z.string(), color: z.string(), x: z.number(), y: z.number() })),
-          portals: z.array(z.object({ id: z.string(), color: z.string(), x: z.number(), y: z.number(), dir: z.enum(['Up', 'Down', 'Left', 'Right']) })).optional(),
-          playerMoves: z.array(z.string()).optional(),
-          par: z.number().min(1).optional(),
-          splashMovesCount: z.number().min(0).optional(),
-          oldId: z.string().optional(),
-        })
-      )
-      .mutation(async ({ input }) => {
-        const { oldId, ...puzzleData } = input;
-
-        if (oldId && oldId !== input.id) {
-          await deletePuzzle(oldId);
-
-          if (oldId.startsWith('daily-')) {
-            const oldDate = oldId.replace('daily-', '');
-            await redis.del(`daily:${oldDate}`);
-
-            // Clear current:daily if it pointed to the old ID
-            const currentDailyData = await redis.get('current:daily');
-            if (currentDailyData) {
-              const currentDaily = JSON.parse(currentDailyData);
-              if (currentDaily.puzzleId === oldId) {
-                await redis.del('current:daily');
-              }
-            }
-          }
-        }
-
-        const puzzle: Puzzle = {
-          ...puzzleData,
-          createdAt: Date.now(),
-        };
-        await createPuzzle(puzzle);
-        return puzzle;
-      }),
-
-    /**
-     * Update splash moves count for a puzzle (Dev only)
-     */
-    updateSplashMovesCount: devProcedure
-      .input(
-        z.object({
-          puzzleId: z.string().min(1),
-          splashMovesCount: z.number().min(0),
-        })
-      )
-      .mutation(async ({ input }) => {
-        const puzzle = await getPuzzle(input.puzzleId);
-        if (!puzzle) {
-          throw new TRPCError({
-            code: 'NOT_FOUND',
-            message: `Puzzle not found: ${input.puzzleId}`,
-          });
-        }
-        const updatedPuzzle: Puzzle = {
-          ...puzzle,
-          splashMovesCount: input.splashMovesCount,
-        };
-        await createPuzzle(updatedPuzzle);
-        return updatedPuzzle;
-      }),
-
-    /**
-     * Set active puzzle (Dev only)
-     */
-    setActive: devProcedure
-      .input(
-        z.object({
-          type: z.enum(['splash', 'tutorial']),
-          puzzleId: z.string(),
-        })
-      )
-      .mutation(async ({ input }) => {
-        await setActivePuzzle(input.type, input.puzzleId);
-        return { success: true };
-      }),
-
-    /**
-     * Assign a puzzle as the daily puzzle (Dev only)
-     */
-    assignDaily: devProcedure
-      .input(
-        z.object({
-          puzzleId: z.string().min(1),
-          date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-        })
-      )
-      .mutation(async ({ input }) => {
-        return await assignDailyPuzzle(input.puzzleId, input.date);
-      }),
-
-    /**
-     * Ensure or generate easy warm-up companion puzzle for a daily date (Dev only)
-     */
-    ensureDailyEasy: devProcedure
-      .input(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }))
-      .mutation(async ({ input }) => {
-        return await ensureDailyEasyPuzzle(input.date);
-      }),
-
-    /**
-     * Ensure or generate standard daily puzzle for a date (Dev only)
-     */
-    ensureDailyStandard: devProcedure
-      .input(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }))
-      .mutation(async ({ input }) => {
-        return await ensureDailyStandardPuzzle(input.date);
-      }),
-
-    /**
-     * Add a puzzle to the upcoming queue (Dev only)
-     */
-    addUpcoming: devProcedure
-      .input(z.string().min(1))
-      .mutation(async ({ input }) => {
-        await addUpcomingPuzzle(input);
-        return { success: true };
-      }),
-
-    /**
-     * Delete a puzzle (Dev only)
-     */
-    deletePuzzle: devProcedure
-      .input(z.string().min(1))
-      .mutation(async ({ input }) => {
-        await deletePuzzle(input);
-        return { success: true };
-      }),
-
-    /**
-     * Get all puzzles (Dev view)
-     */
-    getAllPuzzles: devProcedure.query(async () => {
-      return await getAllPuzzles();
-    }),
-
-    /**
-     * Get upcoming puzzles (Dev view)
-     */
-    getUpcoming: devProcedure
-      .input(z.number().min(1).max(50).optional())
-      .query(async ({ input }) => {
-        return await getUpcomingPuzzles(input || 10);
-      }),
-
-    /**
-     * Adjust current user's currency (Dev only)
-     */
-    adjustCurrency: devProcedure
-      .input(z.object({ amount: z.number() }))
-      .mutation(async ({ input }) => {
-        const username = await reddit.getCurrentUsername();
-        if (!username) {
-          throw new TRPCError({
-            code: 'UNAUTHORIZED',
-            message: 'You must be logged in',
-          });
-        }
-        const current = await getUserCurrency(username);
-        const updated = Math.max(0, current + input.amount);
-        await setUserCurrency(username, updated);
-        return { success: true, currency: updated };
-      }),
-
-    /**
-     * Get the next available daily date (Dev only)
-     */
-    getNextAvailableDailyDate: devProcedure.query(async () => {
-      return await getNextAvailableDailyDate();
-    }),
-
-    /**
-     * Set the daily puzzle counter (Dev only)
-     */
-    setDailyNumber: devProcedure
-      .input(z.object({ number: z.number().min(0) }))
-      .mutation(async ({ input }) => {
-        await redis.set('daily-puzzle-counter', input.number.toString());
-        return { success: true };
-      }),
-
-    /**
-     * Sync daily posts with their proper puzzles (Dev only)
-     */
-    syncDailyPosts: devProcedure.mutation(async () => {
-      return await syncDailyPostsWithPuzzles();
-    }),
-
-    /**
-     * Toggle cosmetic theme, character, or trail unlocked state for current user (Dev only)
-     */
-    toggleCosmetic: devProcedure
-      .input(
-        z.object({
-          type: z.enum(['theme', 'character', 'trail']),
-          id: z.string().min(1),
-          unlocked: z.boolean(),
-        })
-      )
-      .mutation(async ({ input }) => {
-        const username = await reddit.getCurrentUsername();
-        if (!username) {
-          throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Not logged in' });
-        }
-
-        if (input.type === 'theme') {
-          const { purchasedThemes } = await getUserThemeStatus(username);
-          let updated = [...purchasedThemes];
-          if (input.unlocked) {
-            if (!updated.includes(input.id)) updated.push(input.id);
-          } else {
-            updated = updated.filter((t) => t !== input.id);
-            if (updated.length === 0) updated.push('neon');
-            const active = await redis.get(`user_active_theme:${username}`);
-            if (active === input.id) {
-              await redis.set(`user_active_theme:${username}`, 'neon');
-            }
-          }
-          await redis.set(`user_purchased_themes:${username}`, JSON.stringify(updated));
-        } else if (input.type === 'character') {
-          const { purchasedCharacters } = await getUserCharacterStatus(username);
-          let updated = [...purchasedCharacters];
-          if (input.unlocked) {
-            if (!updated.includes(input.id)) updated.push(input.id);
-          } else {
-            updated = updated.filter((c) => c !== input.id);
-            if (updated.length === 0) updated.push('neon');
-            const active = await redis.get(`user_active_char:${username}`);
-            if (active === input.id) {
-              await redis.set(`user_active_char:${username}`, 'neon');
-            }
-          }
-          await redis.set(`user_purchased_chars:${username}`, JSON.stringify(updated));
-        } else {
-          const { purchasedTrails } = await getUserTrailStatus(username);
-          const trail = TRAILS.find((t) => t.id === input.id);
-          if (trail) {
-            const trailId = trail.id;
-            let updated = [...purchasedTrails];
-            if (input.unlocked) {
-              if (!updated.includes(trailId)) updated.push(trailId);
-            } else {
-              updated = updated.filter((t) => t !== trailId);
-              if (updated.length === 0) updated.push('none');
-              const active = await redis.get(`user_active_trail:${username}`);
-              if (active === trailId) {
-                await redis.set(`user_active_trail:${username}`, 'none');
-              }
-            }
-            await redis.set(`user_purchased_trails:${username}`, JSON.stringify(updated));
-          }
-        }
-        await refreshUserTTL(username);
-        return { success: true };
-      }),
-
-    /**
-     * Toggle permanent campaign tier earned state for testing (Dev only)
-     */
-    toggleTierEarned: devProcedure
-      .input(
-        z.object({
-          tier: z.enum(['easy', 'medium', 'hard']),
-          earned: z.boolean(),
-        })
-      )
-      .mutation(async ({ input }) => {
-        const username = await reddit.getCurrentUsername();
-        if (!username) {
-          throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Not logged in' });
-        }
-        const key = `user_earned_tier:${input.tier}:${username}`;
-        if (input.earned) {
-          await redis.set(key, 'true');
-        } else {
-          await redis.del(key);
-        }
-        await refreshUserTTL(username);
-        return { success: true };
-      }),
-
-    /**
-     * Get campaign tier earned status (Dev only)
-     */
-    getTierEarnedStatus: devProcedure.query(async () => {
-      const username = await reddit.getCurrentUsername();
-      if (!username) return { easy: false, medium: false, hard: false };
-
-      const [easy, medium, hard] = await Promise.all([
-        redis.get(`user_earned_tier:easy:${username}`),
-        redis.get(`user_earned_tier:medium:${username}`),
-        redis.get(`user_earned_tier:hard:${username}`),
-      ]);
-
-      return {
-        easy: easy === 'true',
-        medium: medium === 'true',
-        hard: hard === 'true',
-      };
-    }),
-
-    /**
-     * Toggle subreddit subscription status for testing (Dev only)
-     */
-    toggleSubscribed: devProcedure
-      .input(z.object({ subscribed: z.boolean() }))
-      .mutation(async ({ input }) => {
-        const username = await reddit.getCurrentUsername();
-        if (!username) {
-          throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Not logged in' });
-        }
-        if (input.subscribed) {
-          await redis.set(`user_subscribed:${username}`, 'true');
-          await grantCampaignReward(username, 'theme', 'retro');
-          await grantCampaignReward(username, 'character', 'retro');
-        } else {
-          await redis.set(`user_subscribed:${username}`, 'false');
-        }
-        await refreshUserTTL(username);
-        return { success: true, subscribed: input.subscribed };
-      }),
-
-    /**
-     * Get subreddit subscription status for testing (Dev only)
-     */
-    getSubscribedStatus: devProcedure.query(async () => {
-      const username = await reddit.getCurrentUsername();
-      if (!username) return { subscribed: false };
-      const val = await redis.get(`user_subscribed:${username}`);
-      return { subscribed: val === 'true' };
-    }),
-
-    /**
-     * Create a Slide Match post on Reddit with an optional featured stage (Dev / Moderator only)
-     */
-    createSlideMatchPost: devProcedure
-      .input(z.object({ stageId: z.string().optional() }).optional())
-      .mutation(async ({ input }) => {
-        const post = await createSlideMatchPost(input?.stageId);
-        return {
-          id: post?.id,
-          postId: post?.id,
-          success: Boolean(post?.id),
-        };
-      }),
-
-    /**
-     * Post the Main Game Screen (15x15 Open World Void) directly to Reddit (Dev / Moderator only)
-     */
-    postMainGameScreen: devProcedure
-      .input(z.object({ title: z.string().optional() }).optional())
-      .mutation(async ({ input }) => {
-        const post = await createMainGamePost(input?.title);
-        return {
-          id: post?.id,
-          postId: post?.id,
-          url: post?.url ?? null,
-          success: Boolean(post?.id),
-        };
-      }),
-
-    /**
-     * Get the active Main Game Screen post ID and Reddit URL (Dev / Moderator only)
-     */
-    getMainGamePostStatus: devProcedure.query(async () => {
-      const activePostId = await redis.get('active_main_game_post_id');
-      let postUrl: string | null = null;
-      if (activePostId) {
-        try {
-          const isT3 = (id: string): id is `t3_${string}` => id.startsWith('t3_');
-          const t3Id: `t3_${string}` = isT3(activePostId) ? activePostId : `t3_${activePostId}`;
-          const postObj = await reddit.getPostById(t3Id).catch(() => null);
-          postUrl = postObj?.url ?? null;
-        } catch {
-          // ignore
-        }
-      }
-      return {
-        activePostId: activePostId || null,
-        postUrl,
-      };
-    }),
-
-    /**
-     * Read any Redis key directly (Dev / Moderator only)
-     */
-    redisGet: devProcedure
-      .input(z.object({ key: z.string().min(1) }))
-      .query(async ({ input }) => {
-        const val = await redis.get(input.key);
-        return { key: input.key, value: val ?? null };
-      }),
-
-    /**
-     * Set any Redis key directly (Dev / Moderator only)
-     */
-    redisSet: devProcedure
-      .input(z.object({ key: z.string().min(1), value: z.string() }))
-      .mutation(async ({ input }) => {
-        await redis.set(input.key, input.value);
-        return { success: true, key: input.key };
-      }),
-
-    /**
-     * Delete any Redis key directly (Dev / Moderator only)
-     */
-    redisDel: devProcedure
-      .input(z.object({ key: z.string().min(1) }))
-      .mutation(async ({ input }) => {
-        await redis.del(input.key);
-        return { success: true, key: input.key };
-      }),
-
-    /**
-     * Dump all community puzzles currently in the database (Dev / Moderator only)
-     */
-    dumpCommunityPuzzles: devProcedure.query(async () => {
-      const puzzles = await getCommunityPuzzles();
-      return { count: puzzles.length, puzzles };
-    }),
-
-    /**
-     * Remove a community puzzle or clear all community puzzles (Dev / Moderator only)
-     */
-    removeCommunityPuzzle: devProcedure
-      .input(z.object({ puzzleId: z.string().optional(), clearAll: z.boolean().optional() }))
-      .mutation(async ({ input }) => {
-        if (input.clearAll) {
-          await redis.del('community_puzzles');
-          return { success: true, message: 'Cleared all community puzzles' };
-        }
-        if (input.puzzleId) {
-          const puzzles = await getCommunityPuzzles();
-          const filtered = puzzles.filter((p) => p.id !== input.puzzleId);
-          await redis.set('community_puzzles', JSON.stringify(filtered));
-          await redis.del(`puzzle:${input.puzzleId}`);
-          return { success: true, message: `Removed puzzle ${input.puzzleId}` };
-        }
-        return { success: false, message: 'No action specified' };
-      }),
-
-    /**
-     * Erase all puzzles for a specific difficulty/tab (Dev / Moderator only)
-     */
-    clearDifficultyPuzzles: devProcedure
-      .input(z.object({ difficulty: z.enum(['easy', 'medium', 'hard', 'daily', 'tutorial', 'splash', 'custom']) }))
-      .mutation(async ({ input }) => {
-        const deletedCount = await clearPuzzlesByDifficulty(input.difficulty);
-        return { success: true, count: deletedCount, difficulty: input.difficulty };
-      }),
-
-    /**
-     * Erase all Slide Match stages (optionally by difficulty) (Dev / Moderator only)
-     */
-    clearSlideMatchPuzzles: devProcedure
-      .input(z.object({ difficulty: z.enum(['easy', 'medium', 'hard']).optional() }).optional())
-      .mutation(async ({ input }) => {
-        const deletedCount = await clearAllSlideMatchPuzzles(input?.difficulty);
-        return { success: true, count: deletedCount };
-      }),
-
-    /**
-     * Erase all surveys and associated votes/mappings (Dev / Moderator only)
-     */
-    clearSurveys: devProcedure.mutation(async () => {
-      const deletedCount = await clearAllSurveys();
-      return { success: true, count: deletedCount };
-    }),
-
-    /**
-     * Erase all tutorial / how-to pages (Dev / Moderator only)
-     */
-    clearTutorialPages: devProcedure.mutation(async () => {
-      const deletedCount = await clearAllTutorialPages();
-      return { success: true, count: deletedCount };
-    }),
-
-    /**
-     * Erase all weekly challenge contests, archives, and pool data (Dev / Moderator only)
-     */
-    clearWeeklyChallenges: devProcedure.mutation(async () => {
-      const deletedCount = await clearAllWeeklyChallenges();
-      return { success: true, count: deletedCount };
-    }),
-
-    /**
-     * Get the global Subreddit Co-Op Community Vault progress
-     */
-    getVaultStatus: publicProcedure.query(async () => {
-      return await getCommunityVaultStatus();
-    }),
-  }),
-  shop: t.router({
-    getStatus: publicProcedure.query(async (): Promise<{
-      activeTheme: ThemeId;
-      purchasedThemes: ThemeId[];
-      activeTrail: TrailId;
-      purchasedTrails: TrailId[];
-      activeCharacter: string;
-      purchasedCharacters: string[];
-    }> => {
-      const username = await reddit.getCurrentUsername();
-      if (!username) {
-        return {
-          activeTheme: 'neon',
-          purchasedThemes: ['neon'],
-          activeTrail: 'none',
-          purchasedTrails: ['none'],
-          activeCharacter: 'neon',
-          purchasedCharacters: ['neon'],
-        };
-      }
-      const [themes, trails, chars] = await Promise.all([
-        getUserThemeStatus(username),
-        getUserTrailStatus(username),
-        getUserCharacterStatus(username),
-      ]);
-
-      const streakData = await getUserStreak(username);
-      if (streakData.currentStreak > 0) {
-        await checkAndGrantStreakRewards(username, streakData.currentStreak);
-      }
-
-      return {
-        ...themes,
-        ...trails,
-        ...chars,
-      };
-    }),
-    purchase: publicProcedure
-      .input(z.object({ themeId: z.string() }))
-      .mutation(async ({ input }) => {
-        const username = await reddit.getCurrentUsername();
-        if (!username) {
-          throw new TRPCError({
-            code: 'UNAUTHORIZED',
-            message: 'You must be logged in',
-          });
-        }
-        const res = await purchaseTheme(username, input.themeId);
-        if (!res.success) {
-          throw new TRPCError({
-            code: 'BAD_REQUEST',
-            message: res.error || 'Failed to purchase theme',
-          });
-        }
-        await recordAnalyticsEvent(username, 'shop_theme_purchased');
-        return res;
-      }),
-    setActive: publicProcedure
-      .input(z.object({ themeId: z.string() }))
-      .mutation(async ({ input }) => {
-        const username = await reddit.getCurrentUsername();
-        if (!username) {
-          throw new TRPCError({
-            code: 'UNAUTHORIZED',
-            message: 'You must be logged in',
-          });
-        }
-        const res = await setUserActiveTheme(username, input.themeId);
-        if (!res.success) {
-          throw new TRPCError({
-            code: 'BAD_REQUEST',
-            message: res.error || 'Failed to set active theme',
-          });
-        }
-        return res;
-      }),
-    purchaseTrail: publicProcedure
-      .input(z.object({ trailId: z.enum(['none', 'pulse', 'ghost', 'sparkle', 'fire', 'cyber']) }))
-      .mutation(async ({ input }) => {
-        const username = await reddit.getCurrentUsername();
-        if (!username) {
-          throw new TRPCError({
-            code: 'UNAUTHORIZED',
-            message: 'You must be logged in',
-          });
-        }
-        const res = await purchaseTrail(username, input.trailId);
-        if (!res.success) {
-          throw new TRPCError({
-            code: 'BAD_REQUEST',
-            message: res.error || 'Failed to purchase trail',
-          });
-        }
-        await recordAnalyticsEvent(username, 'shop_trail_purchased');
-        return res;
-      }),
-    setActiveTrail: publicProcedure
-      .input(z.object({ trailId: z.enum(['none', 'pulse', 'ghost', 'sparkle', 'fire', 'cyber']) }))
-      .mutation(async ({ input }) => {
-        const username = await reddit.getCurrentUsername();
-        if (!username) {
-          throw new TRPCError({
-            code: 'UNAUTHORIZED',
-            message: 'You must be logged in',
-          });
-        }
-        const res = await setUserActiveTrail(username, input.trailId);
-        if (!res.success) {
-          throw new TRPCError({
-            code: 'BAD_REQUEST',
-            message: res.error || 'Failed to set active trail',
-          });
-        }
-        return res;
-      }),
-    purchaseCharacter: publicProcedure
-      .input(z.object({ characterId: z.string() }))
-      .mutation(async ({ input }) => {
-        const username = await reddit.getCurrentUsername();
-        if (!username) {
-          throw new TRPCError({
-            code: 'UNAUTHORIZED',
-            message: 'You must be logged in',
-          });
-        }
-        const res = await purchaseCharacter(username, input.characterId);
-        if (!res.success) {
-          throw new TRPCError({
-            code: 'BAD_REQUEST',
-            message: res.error || 'Failed to purchase character',
-          });
-        }
-        return res;
-      }),
-    setActiveCharacter: publicProcedure
-      .input(z.object({ characterId: z.string() }))
-      .mutation(async ({ input }) => {
-        const username = await reddit.getCurrentUsername();
-        if (!username) {
-          throw new TRPCError({
-            code: 'UNAUTHORIZED',
-            message: 'You must be logged in',
-          });
-        }
-        const res = await setUserActiveCharacter(username, input.characterId);
-        if (!res.success) {
-          throw new TRPCError({
-            code: 'BAD_REQUEST',
-            message: res.error || 'Failed to set active character',
-          });
-        }
-        return res;
-      }),
-  }),
-  theme: t.router({
-    getAllThemes: publicProcedure.query(async () => {
-      return THEMES;
-    }),
-    getAllCharacters: publicProcedure.query(async () => {
-      return CHARACTERS;
-    }),
-    getAllConfigs: publicProcedure.query(async () => {
-      return await getAllThemeConfigs();
-    }),
-    updateConfig: moderatorProcedure
-      .input(
-        z.object({
-          themeId: z.string(),
-          config: themeConfigSchema,
-        })
-      )
-      .mutation(async ({ input }) => {
-        await updateThemeConfig(input.themeId, input.config);
-        return { success: true };
-      }),
-    resetConfig: moderatorProcedure
-      .input(z.object({ themeId: z.string() }))
-      .mutation(async ({ input }) => {
-        await resetThemeConfig(input.themeId);
-        return { success: true };
-      }),
   }),
   howto: t.router({
     getAll: publicProcedure.query(async () => {
       return await getTutorialPages();
     }),
-    save: devProcedure
-      .input(
-        z.object({
-          id: z.string(),
-          order: z.number(),
-          title: z.string(),
-          subtitle: z.string().optional(),
-          icon: z.string().optional(),
-          description: z.string(),
-          puzzle: z.object({
-            width: z.number(),
-            height: z.number(),
-            player: z.object({ x: z.number(), y: z.number() }),
-            walls: z.array(z.object({ x: z.number(), y: z.number() })),
-            blocks: z.array(z.object({ id: z.string(), color: z.string(), x: z.number(), y: z.number() })),
-            targets: z.array(z.object({ id: z.string(), color: z.string(), x: z.number(), y: z.number() })),
-            portals: z.array(z.object({ id: z.string(), color: z.string(), x: z.number(), y: z.number(), dir: z.enum(['Up', 'Down', 'Left', 'Right']) })).optional(),
-            solutionMoves: z.array(z.string()).optional(),
-          }).optional(),
-        })
-      )
-      .mutation(async ({ input }) => {
-        return await saveTutorialPage(input);
-      }),
-    delete: devProcedure
-      .input(z.object({ id: z.string() }))
-      .mutation(async ({ input }) => {
-        return await deleteTutorialPage(input.id);
-      }),
-    reorder: devProcedure
-      .input(z.object({ pageIds: z.array(z.string()) }))
-      .mutation(async ({ input }) => {
-        return await reorderTutorialPages(input.pageIds);
-      }),
   }),
   analytics: t.router({
     trackEvent: publicProcedure
@@ -2858,6 +1219,7 @@ export const appRouter = t.router({
             'game_start',
             'game_solve_completed',
             'game_undo_used',
+            'game_solution_viewed',
             'game_reset_used',
             'maker_auto_generate',
             'maker_puzzle_playtested',
@@ -2874,369 +1236,6 @@ export const appRouter = t.router({
         const username = await reddit.getCurrentUsername();
         await recordAnalyticsEvent(username, input.event);
         return { success: true };
-      }),
-
-    getDashboardStats: moderatorProcedure.query(async () => {
-      return await getAnalyticsDashboardData();
-    }),
-
-    resetStats: devProcedure.mutation(async () => {
-      await resetAnalyticsData();
-      return { success: true };
-    }),
-  }),
-  weekly: t.router({
-    /**
-     * Get active weekly challenge information and ranked leaderboard
-     */
-    getCurrentChallenge: publicProcedure.query(async () => {
-      const username = await reddit.getCurrentUsername();
-      return await getWeeklyChallengeData(username || undefined);
-    }),
-
-    /**
-     * Check if the current user can post a puzzle this week
-     */
-    canPublishWeekly: publicProcedure.query(async () => {
-      const username = await reddit.getCurrentUsername();
-      const authorName = username ? (username.startsWith('u/') ? username : `u/${username}`) : 'u/Player';
-      return await canUserPublishWeeklyPuzzle(authorName);
-    }),
-
-    /**
-     * Check if user has an uncollected weekly prize reward
-     */
-    checkPendingReward: publicProcedure.query(async () => {
-      const username = await reddit.getCurrentUsername();
-      if (!username || username === 'Player') return null;
-      return await checkPendingWeeklyReward(username);
-    }),
-
-    /**
-     * Claim pending weekly prize shards
-     */
-    claimReward: publicProcedure.mutation(async () => {
-      const username = await reddit.getCurrentUsername();
-      if (!username || username === 'Player') {
-        throw new TRPCError({
-          code: 'UNAUTHORIZED',
-          message: 'Must be logged in to claim weekly reward',
-        });
-      }
-      return await claimPendingWeeklyReward(username);
-    }),
-
-    /**
-     * Get user's lifetime trophies and awards history
-     */
-    getUserAwards: publicProcedure
-      .input(z.object({ username: z.string().optional() }).optional())
-      .query(async ({ input }) => {
-        const current = await reddit.getCurrentUsername();
-        const target = input?.username || current;
-        if (!target || target === 'Player') {
-          return {
-            totalAwards: 0,
-            trophies: { firstPlace: 0, secondPlace: 0, thirdPlace: 0 },
-            totalShardsEarned: 0,
-            history: [],
-          };
-        }
-        return await getUserWeeklyAwards(target);
-      }),
-
-    /**
-     * Force finalize weekly challenge (Dev / Moderator only)
-     */
-    adminFinalize: devProcedure.mutation(async () => {
-      return await finalizeWeeklyChallenge();
-    }),
-  }),
-  slideMatch: t.router({
-    /**
-     * Get Slide Match campaign stage catalog and user progress
-     */
-    getCampaign: publicProcedure.query(async () => {
-      const username = await reddit.getCurrentUsername();
-      return await getSlideMatchCampaignData(username || '');
-    }),
-
-    /**
-     * Get user endless runner stats
-     */
-    getEndlessStats: publicProcedure.query(async () => {
-      const username = await reddit.getCurrentUsername();
-      return await getSlideMatchEndlessStats(username || '');
-    }),
-
-    /**
-     * Get all-time persistent Speed Rush leaderboard
-     */
-    getLeaderboard: publicProcedure.query(async () => {
-      const username = await reddit.getCurrentUsername();
-      return await getSlideMatchLeaderboard(username || '');
-    }),
-
-    /**
-     * Record completed endless runner session and grant shards
-     */
-    recordEndlessRun: publicProcedure
-      .input(
-        z.object({
-          score: z.number().min(0),
-          stagesCleared: z.number().min(0),
-        })
-      )
-      .mutation(async ({ input }) => {
-        const username = await reddit.getCurrentUsername();
-        return await recordSlideMatchEndlessRun(
-          username || '',
-          input.score,
-          input.stagesCleared
-        );
-      }),
-
-    /**
-     * Get a specific Slide Match puzzle by ID
-     */
-    getById: publicProcedure
-      .input(z.string())
-      .query(async ({ input }) => {
-        return await getSlideMatchPuzzle(input);
-      }),
-
-    /**
-     * Get the Slide Match stage featured on this specific Reddit post (if any)
-     */
-    getPostStage: publicProcedure
-      .input(z.object({ postId: z.string().optional() }).optional())
-      .query(async ({ input }) => {
-        const pId = input?.postId || context.postId;
-        if (!pId) return null;
-        const stageId = await redis.get(`post_slidematch_stage:${pId}`);
-        if (!stageId) return null;
-        return await getSlideMatchPuzzle(stageId);
-      }),
-
-    /**
-     * Record a win in Slide Match (awards stars, no currency shards)
-     */
-    recordWin: publicProcedure
-      .input(
-        z.object({
-          puzzleId: z.string(),
-          slideCount: z.number().min(1),
-        })
-      )
-      .mutation(async ({ input }) => {
-        const username = await reddit.getCurrentUsername();
-        return await recordSlideMatchWin(username || '', input.puzzleId, input.slideCount);
-      }),
-
-    /**
-     * Get all Slide Match puzzles across all difficulties (Dev / Mod)
-     */
-    getAll: devProcedure.query(async () => {
-      return await getAllSlideMatchPuzzles();
-    }),
-
-    /**
-     * Save a Slide Match stage (Dev / Mod)
-     */
-    saveStage: devProcedure
-      .input(
-        z.object({
-          id: z.string(),
-          name: z.string(),
-          difficulty: z.enum(['easy', 'medium', 'hard']),
-          width: z.number(),
-          height: z.number(),
-          walls: z.array(z.object({ x: z.number(), y: z.number() })),
-          blocks: z.array(
-            z.object({
-              id: z.string(),
-              color: z.string(),
-              x: z.number(),
-              y: z.number(),
-            })
-          ),
-          targets: z.array(
-            z.object({
-              id: z.string(),
-              color: z.string(),
-              x: z.number(),
-              y: z.number(),
-            })
-          ),
-          portals: z
-            .array(
-              z.object({
-                id: z.string(),
-                color: z.string(),
-                x: z.number(),
-                y: z.number(),
-                dir: z.enum(['Up', 'Down', 'Left', 'Right']),
-              })
-            )
-            .optional(),
-          par: z.number().min(1).optional(),
-          solutionMoves: z
-            .array(
-              z.object({
-                blockId: z.string(),
-                dir: z.enum(['Up', 'Down', 'Left', 'Right']),
-              })
-            )
-            .optional(),
-          createdAt: z.number().optional(),
-          author: z.string().optional(),
-        })
-      )
-      .mutation(async ({ input }) => {
-        const puzzle: SlideMatchPuzzle = {
-          ...input,
-          createdAt: input.createdAt || Date.now(),
-        };
-        return await saveSlideMatchPuzzle(puzzle);
-      }),
-
-    /**
-     * Delete a Slide Match stage (Dev / Mod)
-     */
-    deleteStage: devProcedure
-      .input(z.object({ id: z.string() }))
-      .mutation(async ({ input }) => {
-        const success = await deleteSlideMatchPuzzle(input.id);
-        return { success };
-      }),
-
-    /**
-     * Reorder stages within a difficulty tier (Dev / Mod)
-     */
-    reorderStages: devProcedure
-      .input(
-        z.object({
-          difficulty: z.enum(['easy', 'medium', 'hard']),
-          orderedIds: z.array(z.string()),
-        })
-      )
-      .mutation(async ({ input }) => {
-        await reorderSlideMatchPuzzles(input.difficulty, input.orderedIds);
-        return { success: true };
-      }),
-
-    /**
-     * Reinitialize sample Slide Match stages (Dev / Mod)
-     */
-    initSamples: devProcedure.mutation(async () => {
-      await initializeSlideMatchSamples();
-      return { success: true };
-    }),
-
-    /**
-     * Get the currently queued stage for the next automated weekly post (Dev / Mod)
-     */
-    getScheduledWeeklyStage: devProcedure.query(async () => {
-      const stageId = await getNextScheduledSlideMatchStage();
-      const stage = stageId ? await getSlideMatchPuzzle(stageId) : null;
-      return { stageId, stage };
-    }),
-
-    /**
-     * Set or clear the queued stage for the next automated weekly post (Dev / Mod)
-     */
-    setScheduledWeeklyStage: devProcedure
-      .input(z.object({ stageId: z.string().nullable() }))
-      .mutation(async ({ input }) => {
-        await setNextScheduledSlideMatchStage(input.stageId);
-        return { success: true, stageId: input.stageId };
-      }),
-  }),
-
-  /**
-   * Survey & Poll Posts Management (Dev / Mod & Players)
-   */
-  survey: router({
-    /**
-     * Create a new survey post on Reddit and initialize its state in Redis (Dev / Mod only)
-     */
-    createPost: devProcedure
-      .input(
-        z.object({
-          title: z.string().min(1),
-          description: z.string().optional(),
-          options: z
-            .array(
-              z.object({
-                id: z.string().optional(),
-                text: z.string().min(1),
-              })
-            )
-            .min(2)
-            .max(8),
-          allowMultiple: z.boolean(),
-        })
-      )
-      .mutation(async ({ input }) => {
-        return await createSurveyPost(input);
-      }),
-
-    /**
-     * Get survey data, user voting status, and results for the current post
-     */
-    getForPost: publicProcedure
-      .input(z.object({ postId: z.string().optional() }).optional())
-      .query(async ({ input }) => {
-        return await getSurveyForPost(input?.postId);
-      }),
-
-    /**
-     * Get full vote counts and percentage breakdown for a survey (Dev / Mod only)
-     */
-    getResults: devProcedure
-      .input(z.object({ surveyId: z.string() }))
-      .query(async ({ input }) => {
-        return await getSurveyResults(input.surveyId);
-      }),
-
-    /**
-     * Submit a vote for a survey (Strictly 1 vote per Reddit account)
-     */
-    submitVote: publicProcedure
-      .input(
-        z.object({
-          surveyId: z.string(),
-          optionIds: z.array(z.string()).min(1),
-        })
-      )
-      .mutation(async ({ input }) => {
-        return await submitSurveyVote(input.surveyId, input.optionIds);
-      }),
-
-    /**
-     * List all historical surveys for the Dev Panel dashboard (Dev / Mod only)
-     */
-    list: devProcedure.query(async () => {
-      return await listAllSurveys();
-    }),
-  }),
-  book: t.router({
-    /**
-     * Get the player's Lichtenberg Book progression state
-     */
-    getProgress: publicProcedure.query(async () => {
-      const username = await reddit.getCurrentUsername();
-      return await getUserBookProgress(username || '');
-    }),
-
-    /**
-     * Developer/Moderator helper: set user book points
-     */
-    devSetPoints: devProcedure
-      .input(z.object({ points: z.number().min(0) }))
-      .mutation(async ({ input }) => {
-        const username = await reddit.getCurrentUsername();
-        return await setDevBookPoints(username || '', input.points);
       }),
   }),
 });

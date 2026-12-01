@@ -2,14 +2,13 @@ import { redis } from '@devvit/web/server';
 import { getCurrentDailyPuzzle } from './puzzle';
 
 /**
- * Key prefixes for user progress, attempts, and currency
+ * Key prefixes for user progress, attempts, stars and streaks
  */
 /**
- * Key prefixes for user progress, attempts, and currency
+ * Key prefixes for user progress, attempts, stars and streaks
  */
 const PROGRESS_KEY = (username: string) => `user_progress:${username}`;
 const ATTEMPTS_KEY = (username: string) => `user_attempts:${username}`;
-const CURRENCY_KEY = (username: string) => `user_currency:${username}`;
 const STARS_KEY = (username: string) => `user_stars:${username}`;
 const STREAK_KEY = (username: string) => `user_streak:${username}`;
 const PODIUMS_KEY = (username: string) => `user_podiums:${username}`;
@@ -60,7 +59,6 @@ export const refreshUserTTL = async (username: string): Promise<void> => {
     await Promise.all([
       redis.expire(PROGRESS_KEY(username), ttl),
       redis.expire(ATTEMPTS_KEY(username), ttl),
-      redis.expire(CURRENCY_KEY(username), ttl),
       redis.expire(STARS_KEY(username), ttl),
       redis.expire(STREAK_KEY(username), ttl),
       redis.expire(PODIUMS_KEY(username), ttl),
@@ -332,15 +330,15 @@ export const getUserStars = async (username: string): Promise<Record<string, num
 
 /**
  * Record stars earned on a puzzle (1 to 3 stars).
- * Awards bonus currency if player achieves a new higher star rating on that puzzle.
+ * Records a new best star rating for the player on that puzzle.
  */
 export const recordPuzzleStars = async (
   username: string,
   puzzleId: string,
   stars: number
-): Promise<{ previousStars: number; currentStars: number; isNewRecord: boolean; starReward: number }> => {
+): Promise<{ previousStars: number; currentStars: number; isNewRecord: boolean }> => {
   if (!username || stars <= 0) {
-    return { previousStars: 0, currentStars: stars, isNewRecord: false, starReward: 0 };
+    return { previousStars: 0, currentStars: stars, isNewRecord: false };
   }
 
   const allStars = await getUserStars(username);
@@ -350,21 +348,11 @@ export const recordPuzzleStars = async (
   if (clampedStars > previousStars) {
     allStars[puzzleId] = clampedStars;
     await redis.set(STARS_KEY(username), JSON.stringify(allStars));
-
-    let starReward = 0;
-    if (previousStars < 1 && clampedStars >= 1) starReward += 1;
-    if (previousStars < 2 && clampedStars >= 2) starReward += 1;
-    if (previousStars < 3 && clampedStars >= 3) starReward += 1;
-
-    if (starReward > 0) {
-      await addUserCurrency(username, starReward);
-    }
-
     await refreshUserTTL(username);
-    return { previousStars, currentStars: clampedStars, isNewRecord: true, starReward };
+    return { previousStars, currentStars: clampedStars, isNewRecord: true };
   }
 
-  return { previousStars, currentStars: previousStars, isNewRecord: false, starReward: 0 };
+  return { previousStars, currentStars: previousStars, isNewRecord: false };
 };
 
 /**
@@ -455,13 +443,12 @@ export const recordDailyStreak = async (
   currentStreak: number;
   maxStreak: number;
   isNewDay: boolean;
-  streakBonus: number;
   isMilestone: boolean;
   milestoneText?: string;
   freezesApplied?: number;
 }> => {
   if (!username) {
-    return { currentStreak: 0, maxStreak: 0, isNewDay: false, streakBonus: 0, isMilestone: false };
+    return { currentStreak: 0, maxStreak: 0, isNewDay: false, isMilestone: false };
   }
 
   const today = targetDate || new Date().toISOString().split('T')[0] || '';
@@ -475,7 +462,6 @@ export const recordDailyStreak = async (
       currentStreak: streakData.currentStreak,
       maxStreak: streakData.maxStreak,
       isNewDay: false,
-      streakBonus: 0,
       isMilestone: false,
     };
   }
@@ -528,20 +514,12 @@ export const recordDailyStreak = async (
     lastSolvedDate: updatedStreakData.lastSolvedDate,
   }));
 
-  // Determine streak bonus: 1:1 with streak, capped at 150 bonus whisps
-  const streakBonus = Math.min(150, Math.max(1, newStreak));
-
-  if (streakBonus > 0) {
-    await addUserCurrency(username, streakBonus);
-  }
-
   await refreshUserTTL(username);
 
   return {
     currentStreak: newStreak,
     maxStreak: newMax,
     isNewDay: true,
-    streakBonus,
     isMilestone: false,
     milestoneText: undefined,
     freezesApplied,
@@ -589,7 +567,6 @@ export const clearUserProgress = async (username: string): Promise<void> => {
   await Promise.all([
     redis.del(PROGRESS_KEY(username)),
     redis.del(ATTEMPTS_KEY(username)),
-    redis.del(CURRENCY_KEY(username)),
     redis.del(STARS_KEY(username)),
     redis.del(STREAK_KEY(username)),
     redis.del(FREEZE_KEY(username)),
@@ -597,36 +574,6 @@ export const clearUserProgress = async (username: string): Promise<void> => {
     redis.del(SOLVE_DATES_KEY(username)),
     redis.del(`user_subscribed:${username}`),
   ]);
-};
-
-/**
- * Get user currency amount (default 0)
- */
-export const getUserCurrency = async (username: string): Promise<number> => {
-  if (!username) return 0;
-  const currencyStr = await redis.get(CURRENCY_KEY(username));
-  await refreshUserTTL(username);
-  return currencyStr ? parseInt(currencyStr, 10) : 0;
-};
-
-/**
- * Set user currency amount
- */
-export const setUserCurrency = async (username: string, amount: number): Promise<void> => {
-  if (!username) return;
-  await redis.set(CURRENCY_KEY(username), amount.toString());
-  await refreshUserTTL(username);
-};
-
-/**
- * Add an amount to user currency and return the new total
- */
-export const addUserCurrency = async (username: string, amount: number): Promise<number> => {
-  if (!username) return 0;
-  const current = await getUserCurrency(username);
-  const updated = current + amount;
-  await setUserCurrency(username, updated);
-  return updated;
 };
 
 /**
@@ -672,89 +619,6 @@ export const isCurrentDailyPuzzle = async (puzzleId: string): Promise<boolean> =
   }
 
   return !!todayPuzzleId && todayPuzzleId === puzzleId;
-};
-
-/**
- * Check if a user has already claimed the 10-shard daily puzzle start bonus today
- */
-export const hasClaimedDailyStartBonus = async (username: string): Promise<boolean> => {
-  if (!username) return false;
-  const todayStr = new Date().toISOString().split('T')[0] || '';
-  const bonusKey = `daily_start_bonus:${username}:${todayStr}`;
-  const claimed = await redis.get(bonusKey);
-  return !!claimed;
-};
-
-/**
- * Award 10 shards to a player for starting the current daily puzzle (once per 24h window)
- */
-export const checkAndAwardDailyStartBonus = async (
-  username: string,
-  puzzleId: string
-): Promise<{ awarded: boolean; amount: number }> => {
-  if (!username || !puzzleId) return { awarded: false, amount: 0 };
-  const isCurrent = await isCurrentDailyPuzzle(puzzleId);
-  if (!isCurrent) return { awarded: false, amount: 0 };
-
-  const todayStr = new Date().toISOString().split('T')[0] || '';
-  const bonusKey = `daily_start_bonus:${username}:${todayStr}`;
-  const alreadyClaimed = await redis.get(bonusKey);
-  if (alreadyClaimed) {
-    return { awarded: false, amount: 0 };
-  }
-
-  await redis.set(bonusKey, '1');
-  await addUserCurrency(username, 10);
-  return { awarded: true, amount: 10 };
-};
-
-/**
- * Check if a user has already claimed the 50-shard daily score share reward today
- */
-export const hasClaimedDailyShareReward = async (username: string): Promise<boolean> => {
-  if (!username) return false;
-  const todayStr = new Date().toISOString().split('T')[0] || '';
-  const shareKey = `daily_share_reward:${username}:${todayStr}`;
-  const claimed = await redis.get(shareKey);
-  return !!claimed;
-};
-
-/**
- * Award 50 shards to a player for sharing their score on Reddit (once per calendar day)
- */
-export const checkAndAwardDailyShareReward = async (
-  username: string
-): Promise<{ awarded: boolean; amount: number }> => {
-  if (!username || username === 'Player') return { awarded: false, amount: 0 };
-  const todayStr = new Date().toISOString().split('T')[0] || '';
-  const shareKey = `daily_share_reward:${username}:${todayStr}`;
-  const alreadyClaimed = await redis.get(shareKey);
-  if (alreadyClaimed) {
-    return { awarded: false, amount: 0 };
-  }
-
-  await redis.set(shareKey, 'true');
-  await redis.expire(shareKey, 172800); // 48h TTL
-  await addUserCurrency(username, 50);
-  return { awarded: true, amount: 50 };
-};
-
-/**
- * Calculate and award currency for a puzzle completion
- */
-export const awardCurrencyForPuzzle = async (
-  username: string,
-  puzzleId: string,
-  customReward?: number
-): Promise<number> => {
-  if (!username) return 0;
-  let reward = customReward;
-  if (reward === undefined) {
-    const isCurrent = await isCurrentDailyPuzzle(puzzleId);
-    reward = isCurrent ? 50 : 10;
-  }
-  await addUserCurrency(username, reward);
-  return reward;
 };
 
 /**

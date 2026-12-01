@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { trpc } from '../trpc';
 import { TutorialPage, Position, BlockData, DestinationData, PortalDirection, PuzzlePortal } from '../types';
 import { ThemeId } from '../../shared/themes';
-import { ThemeBoardRenderer } from './ThemeBoardRenderer';
+import { IsometricBoard25D } from './IsometricBoard25D';
 import { colorToBlockType, dirToVector, getNextPosWithPortalsDetails } from '../utils/puzzle';
 
 const DEFAULT_SLIDES: TutorialPage[] = [
@@ -75,7 +75,7 @@ const DEFAULT_SLIDES: TutorialPage[] = [
     order: 3,
     title: '6 Difficulty Tiers & Streaks',
     subtitle: 'Daily Progression',
-    description: 'Every day features 6 difficulty tiers from Very Easy to Extreme! Earn between +5 to +30 Light Whisps per solve, plus up to +150 bonus Whisps from your Daily Streak. Compete on independent leaderboards for each tier!',
+    description: 'Every day features 6 difficulty tiers from Very Easy to Extreme! Solve at or under par for three stars, keep your Daily Streak alive, and compete on the leaderboard!',
   },
   {
     id: 'tut-story-mode',
@@ -101,7 +101,7 @@ export const TutorialModal = ({
   const [blockPositions, setBlockPositions] = useState<BlockData[]>([]);
   const prevBlocksRef = useRef<BlockData[]>([]);
   const prevPlayerRef = useRef<Position>({ x: 0, y: 0 });
-  const [lastAction, setLastAction] = useState<'move' | 'teleport' | 'reset' | 'load'>('load');
+  const [_lastAction, setLastAction] = useState<'move' | 'teleport' | 'reset' | 'load'>('load');
 
   const demoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -326,7 +326,7 @@ export const TutorialModal = ({
           {current.puzzle && (
             <div className="flex flex-col items-center gap-3 py-2 bg-black/40 rounded-2xl border border-white/10 p-3">
               <div className="pointer-events-none shrink-0 flex justify-center items-center">
-                <ThemeBoardRenderer
+                <IsometricBoard25D
                   gridSize={current.puzzle.width}
                   walls={current.puzzle.walls}
                   destinations={destinations}
@@ -334,13 +334,7 @@ export const TutorialModal = ({
                   portals={(current.puzzle.portals || []) as unknown as PuzzlePortal[]}
                   playerPos={playerPos}
                   activeTheme={activeTheme}
-                  cellSize="34px"
-                  gridPadding="6px"
-                  isAnimated={true}
-                  prevBlocks={prevBlocksRef.current}
-                  prevPlayerPos={prevPlayerRef.current}
-                  lastAction={lastAction}
-                  showTrails={false}
+                  className="w-52 sm:w-60"
                 />
               </div>
             </div>

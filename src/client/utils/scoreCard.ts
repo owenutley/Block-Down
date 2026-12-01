@@ -1,5 +1,3 @@
-import { getSolutionHeaderTitle } from './puzzle';
-
 export type ScoreCardOptions = {
   title: string;
   puzzleId?: string | undefined;
@@ -32,28 +30,6 @@ export const formatTime = (sec: number): string => {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return `${m}m ${s < 10 ? '0' : ''}${s}s`;
-};
-
-export const getScoreText = (options: ScoreCardOptions): string => {
-  const code = generateVerificationCode(options);
-  const starsText = '★'.repeat(options.stars) + '☆'.repeat(3 - options.stars);
-  const userTag = options.username ? `by u/${options.username}` : '';
-  const dateStr = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-  const headerTitle = getSolutionHeaderTitle({
-    title: options.title,
-    puzzleId: options.puzzleId,
-    difficulty: options.difficulty,
-    dailyTier: options.dailyTier,
-  });
-
-  return `${headerTitle} • Verified Solution\n` +
-    `${options.title} ${userTag}\n` +
-    `Stars: ${starsText}\n` +
-    `Pushes: ${options.pushes} / ${options.par} Par\n` +
-    `Moves: ${options.moves} steps\n` +
-    `Time: ${formatTime(options.solveTime)}\n` +
-    `Date: ${dateStr}\n` +
-    `VERIFIED SOLVE • ${code}`;
 };
 
 export const renderScoreCardToCanvas = (options: ScoreCardOptions): HTMLCanvasElement => {
@@ -261,59 +237,4 @@ export const copyScoreCardBlobToClipboard = async (blob: Blob): Promise<boolean>
     console.warn('Clipboard image write failed:', err);
   }
   return false;
-};
-
-export const copyScoreCardTextToClipboard = async (text: string): Promise<boolean> => {
-  try {
-    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch (err) {
-    console.warn('Clipboard text write failed:', err);
-  }
-  return false;
-};
-
-export const downloadScoreCard = async (
-  optionsOrCanvas: ScoreCardOptions | HTMLCanvasElement,
-  filename: string = 'block-down-score.png'
-): Promise<boolean> => {
-  try {
-    let canvas: HTMLCanvasElement;
-    if ('tagName' in optionsOrCanvas) {
-      canvas = optionsOrCanvas;
-    } else {
-      canvas = renderScoreCardToCanvas(optionsOrCanvas);
-    }
-
-    const dataUrl = canvas.toDataURL('image/png');
-
-    // Method 1: Direct anchor download
-    const link = document.createElement('a');
-    link.href = dataUrl;
-    link.download = filename;
-    link.setAttribute('download', filename);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-
-    // Method 2: Blob URL anchor fallback
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
-    if (blob) {
-      const blobUrl = URL.createObjectURL(blob);
-      const bLink = document.createElement('a');
-      bLink.href = blobUrl;
-      bLink.download = filename;
-      document.body.appendChild(bLink);
-      bLink.click();
-      document.body.removeChild(bLink);
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
-    }
-
-    return true;
-  } catch (err) {
-    console.error('Failed to download score card:', err);
-    return false;
-  }
 };

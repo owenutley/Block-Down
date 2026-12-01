@@ -1127,7 +1127,17 @@ export function getTierDifficulty(level: number) {
   return { tier, ...TIERS[tier]! };
 }
 
-export function generateBacktrackingLevel(levelOrTier: number = 1, size: number = N): GeneratedPuzzle {
+/**
+ * Extra time the generator may spend (beyond its normal solver budget) looking for a
+ * candidate that actually reaches the tier's minimum push count.
+ */
+export const GENERATOR_TIME_BUDGET_MS = 6000;
+
+export function generateBacktrackingLevel(
+  levelOrTier: number = 1,
+  size: number = N,
+  timeBudgetMs: number = GENERATOR_TIME_BUDGET_MS
+): GeneratedPuzzle {
   const {
     tier,
     blocks: totalBlocks,
@@ -1155,7 +1165,17 @@ export function generateBacktrackingLevel(levelOrTier: number = 1, size: number 
     moves: DirName[];
   } | null = null;
 
-  for (let attempt = 0; attempt < 400 && solverCalls > 0; attempt++) {
+  const deadline = Date.now() + timeBudgetMs;
+  // A candidate "qualifies" when its proven minimum push count reaches the tier minimum.
+  const hasQualifying = () =>
+    (bestVerified !== null && bestVerified.par >= minPushes) ||
+    (bestExhausted !== null && bestExhausted.lowerBound >= minPushes);
+
+  for (
+    let attempt = 0;
+    attempt < 1200 && (solverCalls > 0 || (!hasQualifying() && Date.now() < deadline));
+    attempt++
+  ) {
     const useGray = maxGray > 0 && Math.random() < grayChance;
     const nbGray = useGray ? 1 + rnd(maxGray) : 0;
     const nbColored = Math.max(1, totalBlocks - nbGray);
@@ -1188,7 +1208,13 @@ export function generateBacktrackingLevel(levelOrTier: number = 1, size: number 
       const moves = pushesToMoves(B.L, B.starts, B.player, pushes);
       if (!moves) continue;
 
-      if (!bestVerified || score > bestVerified.score) {
+      const meets = par >= minPushes;
+      const bestMeets = bestVerified !== null && bestVerified.par >= minPushes;
+      if (
+        !bestVerified ||
+        (meets && !bestMeets) ||
+        (meets === bestMeets && (meets ? score > bestVerified.score : par > bestVerified.par || (par === bestVerified.par && score > bestVerified.score)))
+      ) {
         bestVerified = { B, par, score, moves };
       }
       if (par >= minPushes && score >= minPushes * 2 + 6) break;
@@ -1217,7 +1243,10 @@ export function generateBacktrackingLevel(levelOrTier: number = 1, size: number 
     }
   }
 
-  const chosen = bestVerified ?? bestExhausted;
+  // Prefer a puzzle that meets the tier minimum; a proven-optimal (verified) one first.
+  const verifiedMeets = bestVerified !== null && bestVerified.par >= minPushes ? bestVerified : null;
+  const exhaustedMeets = bestExhausted !== null && bestExhausted.lowerBound >= minPushes ? bestExhausted : null;
+  const chosen = verifiedMeets ?? exhaustedMeets ?? bestVerified ?? bestExhausted;
   if (!chosen) {
     if (levelOrTier > 1) return generateBacktrackingLevel(levelOrTier - 1, size);
     throw new Error('Failed to generate backtracking level');

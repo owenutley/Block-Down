@@ -3,8 +3,8 @@ import { getMuted, setMuted } from '../utils/audio';
 import { getShowCoordinates, setShowCoordinates as saveShowCoordinates } from '../utils/boardCoordinates';
 import { ThemeId, Theme, GameCharacter, THEMES, getBaseThemeId } from '../../shared/themes';
 import { TrailId, Trail, TRAILS } from '../../shared/trails';
-import { ThemeOrb, CharacterOrb, THEME_STYLES } from './ThemeBoardRenderer';
-import { trpc } from '../trpc';
+import { THEME_STYLES } from './themeStyles';
+import { SentinelCharacter } from './SentinelCharacter';
 
 type SettingsModalProps = {
   isOpen: boolean;
@@ -26,6 +26,7 @@ type SettingsModalProps = {
   panelClass?: string | undefined;
   showCoordinates?: boolean | undefined;
   onToggleCoordinates?: ((enabled: boolean) => void) | undefined;
+  showCustomizationTabs?: boolean | undefined;
 };
 
 export const SettingsModal = ({
@@ -48,6 +49,7 @@ export const SettingsModal = ({
   panelClass,
   showCoordinates,
   onToggleCoordinates,
+  showCustomizationTabs = true,
 }: SettingsModalProps) => {
   const [settingsTab, setSettingsTab] = useState<'general' | 'themes' | 'characters' | 'trails'>('general');
   const [muted, setMutedState] = useState(getMuted());
@@ -88,12 +90,6 @@ export const SettingsModal = ({
     setCurrentTheme(themeId);
     if (onEquipTheme) {
       await onEquipTheme(themeId);
-    } else {
-      try {
-        await trpc.shop.setActive.mutate({ themeId });
-      } catch (err) {
-        console.error('Failed to set active theme:', err);
-      }
     }
   };
 
@@ -101,12 +97,6 @@ export const SettingsModal = ({
     setCurrentCharacter(charId);
     if (onEquipCharacter) {
       await onEquipCharacter(charId);
-    } else {
-      try {
-        await trpc.shop.setActiveCharacter.mutate({ characterId: charId });
-      } catch (err) {
-        console.error('Failed to set active character:', err);
-      }
     }
   };
 
@@ -114,12 +104,6 @@ export const SettingsModal = ({
     setCurrentTrail(trailId);
     if (onEquipTrail) {
       await onEquipTrail(trailId);
-    } else {
-      try {
-        await trpc.shop.setActiveTrail.mutate({ trailId });
-      } catch (err) {
-        console.error('Failed to set active trail:', err);
-      }
     }
   };
 
@@ -149,44 +133,46 @@ export const SettingsModal = ({
         </div>
 
         {/* Settings Tab Selector */}
-        <div className="flex bg-slate-900/80 p-1 rounded-2xl border border-white/10 mb-4 shrink-0">
-          <button
-            onClick={() => setSettingsTab('general')}
-            className={`flex-1 py-1.5 rounded-xl font-bold text-xs transition-all cursor-pointer ${
-              settingsTab === 'general' ? 'bg-cyan-600 text-white shadow-md' : 'text-gray-400 hover:text-white'
-            }`}
-          >
-            General
-          </button>
-          <button
-            onClick={() => setSettingsTab('themes')}
-            className={`flex-1 py-1.5 rounded-xl font-bold text-xs transition-all cursor-pointer ${
-              settingsTab === 'themes' ? 'bg-cyan-600 text-white shadow-md' : 'text-gray-400 hover:text-white'
-            }`}
-          >
-            Themes
-          </button>
-          <button
-            onClick={() => setSettingsTab('characters')}
-            className={`flex-1 py-1.5 rounded-xl font-bold text-xs transition-all cursor-pointer ${
-              settingsTab === 'characters' ? 'bg-cyan-600 text-white shadow-md' : 'text-gray-400 hover:text-white'
-            }`}
-          >
-            Characters
-          </button>
-          <button
-            onClick={() => setSettingsTab('trails')}
-            className={`flex-1 py-1.5 rounded-xl font-bold text-xs transition-all cursor-pointer ${
-              settingsTab === 'trails' ? 'bg-cyan-600 text-white shadow-md' : 'text-gray-400 hover:text-white'
-            }`}
-          >
-            Trails
-          </button>
-        </div>
+        {showCustomizationTabs && (
+          <div className="flex bg-slate-900/80 p-1 rounded-2xl border border-white/10 mb-4 shrink-0">
+            <button
+              onClick={() => setSettingsTab('general')}
+              className={`flex-1 py-1.5 rounded-xl font-bold text-xs transition-all cursor-pointer ${
+                settingsTab === 'general' ? 'bg-cyan-600 text-white shadow-md' : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              General
+            </button>
+            <button
+              onClick={() => setSettingsTab('themes')}
+              className={`flex-1 py-1.5 rounded-xl font-bold text-xs transition-all cursor-pointer ${
+                settingsTab === 'themes' ? 'bg-cyan-600 text-white shadow-md' : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              Themes
+            </button>
+            <button
+              onClick={() => setSettingsTab('characters')}
+              className={`flex-1 py-1.5 rounded-xl font-bold text-xs transition-all cursor-pointer ${
+                settingsTab === 'characters' ? 'bg-cyan-600 text-white shadow-md' : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              Characters
+            </button>
+            <button
+              onClick={() => setSettingsTab('trails')}
+              className={`flex-1 py-1.5 rounded-xl font-bold text-xs transition-all cursor-pointer ${
+                settingsTab === 'trails' ? 'bg-cyan-600 text-white shadow-md' : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              Trails
+            </button>
+          </div>
+        )}
 
         {/* Tab Content Body */}
         <div className="flex-1 overflow-y-auto no-scrollbar space-y-3 px-1 py-0.5">
-          {settingsTab === 'general' && (
+          {(!showCustomizationTabs || settingsTab === 'general') && (
             <div className="space-y-3">
               {/* Sound Toggle */}
               <div className="flex items-center justify-between p-3.5 bg-white/5 rounded-2xl border border-white/10">
@@ -248,7 +234,7 @@ export const SettingsModal = ({
             </div>
           )}
 
-          {settingsTab === 'themes' && (
+          {showCustomizationTabs && settingsTab === 'themes' && (
             <div className="space-y-2">
               <h3 className="font-bold text-xs text-zinc-300 px-1">Select Equipped Theme</h3>
               <div className="grid grid-cols-4 gap-2.5 p-1.5">
@@ -266,7 +252,7 @@ export const SettingsModal = ({
                       }`}
                     >
                       <div className="w-10 h-10 sm:w-12 sm:h-12 relative flex items-center justify-center pointer-events-none">
-                        <ThemeOrb id={theme.id} />
+                        <div className={`w-8 h-8 rounded-full border border-white/25 ${THEME_STYLES[getBaseThemeId(theme.id)]?.bgClass || 'bg-slate-900'}`} />
                       </div>
                     </button>
                   );
@@ -275,7 +261,7 @@ export const SettingsModal = ({
             </div>
           )}
 
-          {settingsTab === 'characters' && (
+          {showCustomizationTabs && settingsTab === 'characters' && (
             <div className="space-y-2">
               <h3 className="font-bold text-xs text-zinc-300 px-1">Select Equipped Character</h3>
               <div className="grid grid-cols-4 gap-2.5 p-1.5">
@@ -293,7 +279,7 @@ export const SettingsModal = ({
                       }`}
                     >
                       <div className="w-10 h-10 sm:w-12 sm:h-12 relative flex items-center justify-center pointer-events-none">
-                        <CharacterOrb id={char.id} />
+                        <SentinelCharacter facing="down" />
                       </div>
                     </button>
                   );
@@ -302,7 +288,7 @@ export const SettingsModal = ({
             </div>
           )}
 
-          {settingsTab === 'trails' && (
+          {showCustomizationTabs && settingsTab === 'trails' && (
             <div className="space-y-2">
               <h3 className="font-bold text-xs text-zinc-300 px-1">Select Equipped Trail</h3>
               <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 p-1.5">
