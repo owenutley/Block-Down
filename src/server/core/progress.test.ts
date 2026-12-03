@@ -65,6 +65,14 @@ test('Should track unique completions', async () => {
   expect(result.completed).toEqual(['puzzle-1']);
 });
 
+test('Should return no completions for malformed progress data', async () => {
+  const username = 'malformed-progress-user';
+  await clearUserProgress(username);
+  await redis.set(`user_progress:${username}`, '{not-json');
+
+  await expect(getCompletedPuzzles(username)).resolves.toEqual([]);
+});
+
 test('Should clear progress and attempts', async () => {
   const username = 'test-user';
   

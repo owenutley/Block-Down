@@ -813,7 +813,9 @@ export const appRouter = t.router({
         }
 
         const isCustomPuzzle = input.puzzleId.startsWith('custom-');
-        const result = await markPuzzleCompleted(effectiveUser, input.puzzleId, aliases);
+        const result = rawUsername
+          ? await markPuzzleCompleted(rawUsername, input.puzzleId, aliases)
+          : { completed: [] as string[], isNew: false };
         const isNewCompletion = result.isNew;
 
         let stars: number = verifiedStars;
@@ -872,7 +874,23 @@ export const appRouter = t.router({
         if (rawUsername) {
           const verifiedKey = `verified_score:${input.puzzleId}:${rawUsername}`;
           const prev = await redis.get(verifiedKey);
-          const prevScore = prev ? (JSON.parse(prev) as { pushes: number }).pushes : Infinity;
+          let prevScore = Infinity;
+          if (prev) {
+            try {
+              const parsed: unknown = JSON.parse(prev);
+              if (
+                typeof parsed === 'object' &&
+                parsed !== null &&
+                'pushes' in parsed &&
+                typeof parsed.pushes === 'number' &&
+                Number.isFinite(parsed.pushes)
+              ) {
+                prevScore = parsed.pushes;
+              }
+            } catch {
+              prevScore = Infinity;
+            }
+          }
           if (score <= prevScore) {
             await redis.set(
               verifiedKey,

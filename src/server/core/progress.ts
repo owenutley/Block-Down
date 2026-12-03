@@ -285,7 +285,15 @@ export const getCompletedPuzzles = async (username: string): Promise<string[]> =
   if (!username) return [];
   const data = await redis.get(PROGRESS_KEY(username));
   await refreshUserTTL(username);
-  return data ? JSON.parse(data) : [];
+  if (!data) return [];
+  try {
+    const parsed: unknown = JSON.parse(data);
+    return Array.isArray(parsed)
+      ? parsed.filter((puzzleId): puzzleId is string => typeof puzzleId === 'string')
+      : [];
+  } catch {
+    return [];
+  }
 };
 
 /**
