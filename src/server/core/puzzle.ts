@@ -63,7 +63,7 @@ export const ensureDailyPuzzle = async (date: string): Promise<Puzzle> => {
     : generateLaunchPuzzle({ ...level.gen, seed: hashSeed(`${date}:live`), timeBudgetMs: LIVE_GENERATION_BUDGET_MS });
   const source = ready ?? live;
   const base = source
-    ? { edges: source.edges, width: source.width, height: source.height, walls: source.walls, blocks: source.blocks, targets: source.targets, par: source.par, solution: source.solution }
+    ? { edges: source.edges, ports: source.ports, width: source.width, height: source.height, walls: source.walls, blocks: source.blocks, targets: source.targets, par: source.par, solution: source.solution }
     : getBankPuzzle(difficulty10, date);
   if (!source) console.warn(`Daily ${date}: no generated puzzle in time; using the verified bank`);
 
@@ -71,6 +71,7 @@ export const ensureDailyPuzzle = async (date: string): Promise<Puzzle> => {
     id,
     rules: 'launch',
     edges: base.edges,
+    ports: base.ports ?? 'pass',
     width: base.width,
     height: base.height,
     walls: base.walls,

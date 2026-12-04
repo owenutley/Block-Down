@@ -81,4 +81,63 @@ describe('launch rules', () => {
     expect(calculateStars(9, 7)).toBe(2);
     expect(calculateStars(10, 7)).toBe(1);
   });
+
+  describe('catch ports', () => {
+    // 6x1 strip, no walls. Cyan at 0 with its port at 3; amber at 5 with its port at 1.
+    const strip = {
+      width: 6,
+      height: 1,
+      edges: 'void' as const,
+      ports: 'catch' as const,
+      walls: [],
+      blocks: [
+        { color: 'blue' as const, x: 0, y: 0 },
+        { color: 'yellow' as const, x: 5, y: 0 },
+      ],
+      targets: [
+        { color: 'blue' as const, x: 3, y: 0 },
+        { color: 'yellow' as const, x: 1, y: 0 },
+      ],
+    };
+    const b = boardFromPuzzle(strip);
+
+    it('a cell stops on its own port with nothing behind it', () => {
+      const r = launch(b, [0, 5], { block: 0, dir: 'Right' });
+      expect(r.kind === 'moved' && r.to).toBe(3);
+    });
+
+    it('other colors slide over a port', () => {
+      // Cyan sits at 0. Amber slides left from 5 over cyan's empty port at 3 and is caught by its own at 1.
+      const r = launch(b, [0, 5], { block: 1, dir: 'Left' });
+      expect(r.kind === 'moved' && r.to).toBe(1);
+    });
+
+    it('a docked cell can launch back out, and a caught stop is not a cell-on-cell stop', () => {
+      const out = launch(b, [3, 5], { block: 0, dir: 'Right' });
+      expect(out.kind === 'moved' && out.to).toBe(4); // stops against amber at 5
+      expect(out.kind === 'moved' && out.stoppedByCube).toBe(true);
+      const caught = launch(b, [0, 4], { block: 0, dir: 'Right' });
+      expect(caught.kind === 'moved' && caught.to === 3 && !caught.stoppedByCube).toBe(true);
+    });
+
+    it("puzzles saved before ports caught cells keep the old rule", () => {
+      const { ports: _p, ...old } = strip;
+      expect(launch(boardFromPuzzle(old), [0, 5], { block: 0, dir: 'Right' }).kind === 'moved').toBe(true);
+      const r = launch(boardFromPuzzle(old), [0, 5], { block: 0, dir: 'Right' });
+      expect(r.kind === 'moved' && r.to).toBe(4);
+    });
+
+    it('replays a solve that docks without backstops', () => {
+      // Two rows so the cells don't share a lane: both dock in open space.
+      const twoRows = {
+        ...strip,
+        height: 2,
+        blocks: [strip.blocks[0]!, { color: 'yellow' as const, x: 5, y: 1 }],
+        targets: [strip.targets[0]!, { color: 'yellow' as const, x: 1, y: 1 }],
+      };
+      expect(replayLaunches(twoRows, [{ block: 0, dir: 'Right' }, { block: 1, dir: 'Left' }])).toEqual({ solved: true, launches: 2, flewOff: false });
+      // In one lane, cyan docked at 3 blocks amber, which stops at 4: not solved.
+      expect(replayLaunches(strip, [{ block: 0, dir: 'Right' }, { block: 1, dir: 'Left' }]).solved).toBe(false);
+    });
+  });
 });

@@ -5,6 +5,7 @@
  * slides until an asteroid (wall) or another block stops it. With `edges: 'void'` (space, the
  * default) there is no border: a block launched toward nothing flies off and the run is lost, so
  * those launches never appear in a solution. With `edges: 'wall'` the board edge stops blocks.
+ * With `ports: 'catch'` (the default) a block sliding onto its own port stops there.
  * Score = number of launches. Par = the exact minimum.
  *
  * Method:
@@ -17,7 +18,7 @@
  *
  * State space is (W*H)^blocks: 6.5k states for 2 blocks on 9x9, 530k for 3 blocks. Both are fast.
  */
-import type { CubeColor, EdgeRule, LaunchMove, PlacedCube, Position } from './types';
+import type { CubeColor, EdgeRule, LaunchMove, PlacedCube, PortRule, Position } from './types';
 import { DIRS, DX, DY, applyLaunch, isSolved, launch, type LaunchBoard } from './launchRules';
 
 export const CUBE_COLORS: readonly CubeColor[] = ['blue', 'yellow', 'green'];
@@ -26,6 +27,7 @@ export const CUBE_COLORS: readonly CubeColor[] = ['blue', 'yellow', 'green'];
 export type GeneratedLaunchPuzzle = {
   rules: 'launch';
   edges: EdgeRule;
+  ports: PortRule;
   width: number;
   height: number;
   walls: Position[];
@@ -86,6 +88,7 @@ export const distancesToGoal = (board: LaunchBoard, maxDepth = 60): Int16Array =
   const C = W * H;
   const k = targets.length;
   const dist = new Int16Array(C ** k).fill(-1);
+  const catchPorts = board.ports === 'catch';
   const goal = encode(targets, C);
   dist[goal] = 0;
   let frontier = [goal];
@@ -102,7 +105,9 @@ export const distancesToGoal = (board: LaunchBoard, maxDepth = 60): Int16Array =
           const sy = py + DY[d]!;
           const outside = sx < 0 || sy < 0 || sx >= W || sy >= H;
           const stopped = outside ? board.edges === 'wall' : occupied(sy * W + sx, i);
-          if (!stopped) continue;
+          // With catch ports a slide also ends on the cell's own port, whatever lies beyond it.
+          const caughtHere = catchPorts && cells[i] === targets[i];
+          if (!stopped && !caughtHere) continue;
           for (let j = 1; ; j++) {
             const qx = px - DX[d]! * j;
             const qy = py - DY[d]! * j;
@@ -116,6 +121,8 @@ export const distancesToGoal = (board: LaunchBoard, maxDepth = 60): Int16Array =
               dist[pIdx] = depth + 1;
               next.push(pIdx);
             }
+            // A slide can start on its own port, but not beyond it: it would have been caught there.
+            if (catchPorts && q === targets[i]) break;
           }
         }
       }
@@ -180,6 +187,7 @@ const successors = (board: LaunchBoard, cells: readonly number[]) => {
 const stopsOnBlock = (board: LaunchBoard, move: LaunchMove, cells: readonly number[]): boolean => {
   const d = DIRS.indexOf(move.dir);
   const end = cells[move.block]!;
+  if (board.ports === 'catch' && end === board.targets[move.block]) return false; // caught by its port
   const nx = (end % board.width) + DX[d]!;
   const ny = Math.floor(end / board.width) + DY[d]!;
   if (nx < 0 || ny < 0 || nx >= board.width || ny >= board.height) return false;
@@ -267,6 +275,8 @@ export type LaunchGenOptions = {
   style?: 'tight' | 'forgiving';
   /** 'void' (default, space): no border, launches toward nothing fly off. 'wall': the edge stops blocks. */
   edges?: EdgeRule;
+  /** 'catch' (default): a cell stops on its own port. 'pass': ports don't stop anything. */
+  ports?: PortRule;
   /** Reject puzzles whose best optimal solution needs more block-on-block stops than this. */
   maxBlockStops?: number;
   /**
@@ -276,7 +286,15 @@ export type LaunchGenOptions = {
   minBlockStops?: number;
 };
 
-const randomBoard = (rng: Rng, W: number, H: number, k: number, density: [number, number], edges: EdgeRule): LaunchBoard | null => {
+const randomBoard = (
+  rng: Rng,
+  W: number,
+  H: number,
+  k: number,
+  density: [number, number],
+  edges: EdgeRule,
+  ports: PortRule
+): LaunchBoard | null => {
   const C = W * H;
   const walls = new Uint8Array(C);
   const want = Math.round(C * (density[0] + rng.next() * (density[1] - density[0])));
@@ -308,7 +326,7 @@ const randomBoard = (rng: Rng, W: number, H: number, k: number, density: [number
     if (targets.some((o) => Math.abs((o % W) - tx) + Math.abs(Math.floor(o / W) - ty) < 3)) continue;
     targets.push(t);
   }
-  return targets.length === k ? { width: W, height: H, walls, targets, edges } : null;
+  return targets.length === k ? { width: W, height: H, walls, targets, edges, ports } : null;
 };
 
 const score = (m: LaunchMetrics, par: number, style: 'tight' | 'forgiving'): number => {
@@ -340,7 +358,7 @@ export const generateLaunchPuzzle = (options: LaunchGenOptions): GeneratedLaunch
   let best: { puzzle: GeneratedLaunchPuzzle; score: number } | null = null;
 
   while (Date.now() - started < budget) {
-    const board = randomBoard(rng, W, H, k, density, options.edges ?? 'void');
+    const board = randomBoard(rng, W, H, k, density, options.edges ?? 'void', options.ports ?? 'catch');
     if (!board) continue;
     const dist = distancesToGoal(board, options.par + 1);
     const starts: number[] = [];
@@ -365,6 +383,7 @@ export const generateLaunchPuzzle = (options: LaunchGenOptions): GeneratedLaunch
           blocks: cells.map((c, i) => ({ color: CUBE_COLORS[i]!, x: c % W, y: Math.floor(c / W) })),
           targets: board.targets.map((t, i) => ({ color: CUBE_COLORS[i]!, x: t % W, y: Math.floor(t / W) })),
           edges: board.edges,
+          ports: board.ports,
           par: options.par,
           solution,
           metrics,
