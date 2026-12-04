@@ -1,4 +1,4 @@
-import { reddit, context } from '@devvit/web/server';
+import { reddit, redis, context } from '@devvit/web/server';
 
 /**
  * Check if the current user is a moderator of the current subreddit.
@@ -21,4 +21,16 @@ export const isModerator = async (): Promise<boolean> => {
     console.error('Error checking moderator status:', error);
     return false;
   }
+};
+
+/** Moderator check cached for an hour, for requests made on every game open. */
+export const isModeratorCached = async (username: string | undefined): Promise<boolean> => {
+  if (!username || !context.subredditName) return false;
+  const key = `mod_check:${context.subredditName}:${username.toLowerCase()}`;
+  const cached = await redis.get(key);
+  if (cached) return cached === '1';
+  const isMod = await isModerator();
+  await redis.set(key, isMod ? '1' : '0');
+  await redis.expire(key, 60 * 60);
+  return isMod;
 };

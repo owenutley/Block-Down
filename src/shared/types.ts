@@ -1,191 +1,62 @@
-/**
- * Puzzle difficulty levels
- */
-export type PuzzleDifficulty = 'tutorial' | 'daily' | 'easy' | 'medium' | 'hard' | 'splash' | 'custom';
-
 export type Position = { x: number; y: number };
 
-export type PuzzleBlock = {
-  id: string;
-  color: string;
-  x: number;
-  y: number;
-};
+export type CubeColor = 'blue' | 'yellow' | 'green';
+export type LaunchDir = 'Up' | 'Down' | 'Left' | 'Right';
+/** One launch: which cube (index into `blocks`) and which way. */
+export type LaunchMove = { block: number; dir: LaunchDir };
+/** 'void' (space): no border, a launch toward nothing flies off. 'wall': the board edge stops cubes. */
+export type EdgeRule = 'void' | 'wall';
 
-export type PuzzleTarget = {
-  id: string;
-  color: string;
-  x: number;
-  y: number;
-};
+export type PlacedCube = { color: CubeColor; x: number; y: number };
 
-export type PortalDirection = 'Up' | 'Down' | 'Left' | 'Right';
-
-export type PuzzlePortal = {
-  id: string;
-  color: string;
-  x: number;
-  y: number;
-  dir: PortalDirection;
-};
-
-/**
- * Individual puzzle structure
- */
+/** A launch-rules puzzle as stored on the server (Redis `puzzle_v2:{id}`). */
 export type Puzzle = {
   id: string;
-  name: string;
-  difficulty: PuzzleDifficulty;
+  rules: 'launch';
+  edges: EdgeRule;
   width: number;
   height: number;
-  player: Position;
   walls: Position[];
-  blocks: PuzzleBlock[];
-  targets: PuzzleTarget[];
-  portals?: PuzzlePortal[];
-  createdAt: number; // Unix timestamp
-  par?: number; // Target push count (saved par)
-  playerMoves?: string[]; // Used for splash screen automated playback
-  splashMovesCount?: number; // Used to customize the number of moves shown on the splash page
-  solutionMoves?: string[]; // Generated solution moves for automated verification/playback
-  author?: string;
-  theme?: string;
-  character?: string;
-  postId?: string;
-  /** Daily difficulty out of 10 (15x15 generator dailies). */
-  difficultyLevel?: number;
+  blocks: PlacedCube[];
+  targets: PlacedCube[];
+  /** Exact minimum number of launches. */
+  par: number;
+  /** A par solution. Never sent to the client except through the reveal endpoint. */
+  solution: LaunchMove[];
+  /** Daily difficulty out of 10. */
+  difficulty10: number;
+  /** UTC date (YYYY-MM-DD) this daily belongs to. */
+  date: string;
+  createdAt: number;
 };
 
-export type DailyFormatVersion = 'v1_two_tier' | 'v2_six_tier' | 'single_daily';
-
-export type DailyDifficultyTier = 1 | 2 | 3 | 4 | 5 | 6;
-
-export type DailyTierKey =
-  | 'very-easy'
-  | 'easy'
-  | 'medium'
-  | 'hard'
-  | 'very-hard'
-  | 'extreme';
-
-export type DailyTier = DailyTierKey | 'standard';
-
-export type DailyTierInfo = {
-  tier: DailyTier;
-  tierLevel?: DailyDifficultyTier | undefined;
-  puzzleId: string;
-  name: string;
-  par?: number | undefined;
-  blocksCount: number;
-  completed: boolean;
-};
-
-/**
- * Daily puzzle assignment
- */
-export type DailyPuzzle = {
-  date: string; // YYYY-MM-DD format
-  puzzleId: string;
-  difficulty: PuzzleDifficulty;
-  assignedAt: number; // Unix timestamp
-  easyPuzzleId?: string;
-  tierPuzzles?: Record<DailyDifficultyTier, string> | undefined;
-  dailyFormat?: DailyFormatVersion | undefined;
-};
-
-export type SolverBlock = {
-  id: string;
-  color: string;
-  x: number;
-  y: number;
-};
-
-export type SolverTarget = {
-  id: string;
-  color: string;
-  x: number;
-  y: number;
-};
-
-export type PushInteractionStep = {
-  blockId: string;
-  color: string;
-  dir: 'Up' | 'Down' | 'Left' | 'Right';
-  from: Position;
-  to: Position;
-  dist: number;
-  stoppedBy: 'block' | 'wall' | 'border';
-  stoppedByBlockId?: string | undefined;
-  stoppedByColor?: string | undefined;
-};
-
-export type GeneratedPuzzle = {
-  width: number;
-  height: number;
-  player: Position;
-  walls: Position[];
-  blocks: SolverBlock[];
-  targets: SolverTarget[];
-  portals: PuzzlePortal[];
-  solutionMoves: ('Up' | 'Down' | 'Left' | 'Right')[];
-  par?: number | undefined;
-  averageSlideDistance?: number | undefined;
-  pushDistances?: number[] | undefined;
-  blockCollisions?: number | undefined;
-  blockSwitches?: number | undefined;
-  pushSequence?: PushInteractionStep[] | undefined;
-};
-
-/**
- * Tutorial page structure for How To guide
- */
-export type TutorialPage = {
-  id: string;
-  order: number;
-  title: string;
-  subtitle?: string;
-  icon?: string;
-  description: string;
-  puzzle?: {
-    width: number;
-    height: number;
-    player: Position;
-    walls: Position[];
-    blocks: PuzzleBlock[];
-    targets: PuzzleTarget[];
-    portals?: PuzzlePortal[];
-    solutionMoves?: string[];
-  };
-};
+/** What the client receives: everything except the solution. */
+export type PublicPuzzle = Omit<Puzzle, 'solution'>;
 
 export type AnalyticsEventName =
   | 'screen_view_daily'
-  | 'screen_view_story'
-  | 'screen_view_campaign'
-  | 'screen_view_slidematch'
-  | 'screen_view_weekly'
-  | 'screen_view_past_puzzles'
-  | 'screen_view_puzzle_maker'
-  | 'screen_view_shop'
-  | 'screen_view_profile'
   | 'screen_view_howto'
   | 'game_start'
   | 'game_solve_completed'
   | 'game_undo_used'
   | 'game_solution_viewed'
   | 'game_reset_used'
-  | 'maker_auto_generate'
-  | 'maker_puzzle_playtested'
-  | 'maker_puzzle_published'
-  | 'shop_theme_purchased'
-  | 'shop_trail_purchased'
-  | 'theme_equipped'
-  | 'streak_freeze_used'
-  | 'daily_bonus_claimed';
+  | 'game_lost_in_space';
+
+export const ANALYTICS_EVENTS: readonly AnalyticsEventName[] = [
+  'screen_view_daily',
+  'screen_view_howto',
+  'game_start',
+  'game_solve_completed',
+  'game_undo_used',
+  'game_solution_viewed',
+  'game_reset_used',
+  'game_lost_in_space',
+];
 
 export type AnalyticsFeatureStat = {
   name: string;
-  category: 'screen' | 'gameplay' | 'creator' | 'economy';
+  category: 'screen' | 'gameplay';
   totalCount: number;
   todayCount: number;
 };

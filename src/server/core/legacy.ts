@@ -1,6 +1,5 @@
 import { redis } from '@devvit/web/server';
 import { getLegacyRankForWhisps, type LegacyAward } from '../../shared/legacyAward';
-import { getPuzzleIdsByDifficulty } from './puzzle';
 
 /** Old (retired) currency balance key. Only read here, for conversion. */
 const OLD_CURRENCY_KEY = (username: string) => `user_currency:${username}`;
@@ -98,7 +97,14 @@ export const runLegacyMigration = async (): Promise<{ checked: number; converted
   } catch {
     // ignore malformed analytics list
   }
-  const dailyIds = await getPuzzleIdsByDifficulty('daily');
+  // Old push-rules dailies kept their ids in a JSON index and leaderboards as JSON blobs.
+  let dailyIds: string[] = [];
+  try {
+    const parsed = JSON.parse((await redis.get('puzzles:daily')) || '[]') as unknown;
+    if (Array.isArray(parsed)) dailyIds = parsed.filter((id): id is string => typeof id === 'string');
+  } catch {
+    // ignore malformed index
+  }
   for (let i = 0; i < dailyIds.length; i += 50) {
     const batch = dailyIds.slice(i, i + 50);
     const boards = await redis.mGet(batch.map((id) => `leaderboard:${id}`));

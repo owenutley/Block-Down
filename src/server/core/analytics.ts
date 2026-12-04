@@ -22,29 +22,15 @@ const getYesterdayDate = (): string => {
   return d.toISOString().split('T')[0] || '';
 };
 
-const EVENT_CATEGORIES: Record<string, 'screen' | 'gameplay' | 'creator' | 'economy'> = {
+const EVENT_CATEGORIES: Record<string, 'screen' | 'gameplay'> = {
   screen_view_daily: 'screen',
-  screen_view_campaign: 'screen',
-  screen_view_slidematch: 'screen',
-  screen_view_weekly: 'screen',
-  screen_view_past_puzzles: 'screen',
-  screen_view_puzzle_maker: 'screen',
-  screen_view_shop: 'screen',
-  screen_view_profile: 'screen',
   screen_view_howto: 'screen',
   game_start: 'gameplay',
   game_solve_completed: 'gameplay',
   game_undo_used: 'gameplay',
   game_solution_viewed: 'gameplay',
   game_reset_used: 'gameplay',
-  maker_auto_generate: 'creator',
-  maker_puzzle_playtested: 'creator',
-  maker_puzzle_published: 'creator',
-  shop_theme_purchased: 'economy',
-  shop_trail_purchased: 'economy',
-  theme_equipped: 'economy',
-  streak_freeze_used: 'gameplay',
-  daily_bonus_claimed: 'economy',
+  game_lost_in_space: 'gameplay',
 };
 
 /**

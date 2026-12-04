@@ -1,202 +1,26 @@
-import { redis, reddit, media, context } from '@devvit/web/server';
+import { redis, reddit, media } from '@devvit/web/server';
 import { PREVIEW_DATA_URL } from './previewAsset';
-import {
-  assignDailyPuzzle,
-  getDailyPuzzle,
-  ensureDailyStandardPuzzle,
-  getPuzzle,
-  getProperDateFromPuzzleId,
-  getLeaderboard,
-  KEYS,
-} from './puzzle';
+import { KEYS, dailyPuzzleId, ensureDailyPuzzle, getPuzzle } from './puzzle';
+import { getTopEntries } from './leaderboard';
 import { awardPodiumFinish } from './progress';
-import { DIFFICULTY_TIERS, dailyDifficultyToTier, getWeeklyDailyDifficulty } from '../../shared/difficultyTiers';
-import { DailyDifficultyTier } from '../../shared/types';
+import { getDailyLevel, utcDate } from '../../shared/dailyDifficulty';
 
-/**
- * Redis key for tracking daily puzzle counter
- */
-const DAILY_PUZZLE_COUNTER_KEY = 'daily-puzzle-counter';
-const SHARE_IMAGE_CACHE_KEY = 'post_share_image_url_v2';
+const SHARE_IMAGE_CACHE_KEY = 'post_share_image_url_v4';
+const LOCK_KEY = (date: string) => `daily_lock:${date}`;
+const LOCK_TTL_SECONDS = 60 * 60 * 48;
+export const SCORES_COMMENT_KEY = (postId: string) => `post_scores_comment:${postId}`;
 
-/**
- * Finalize previous daily puzzle leaderboards (24h after post),
- * award top 3 podium finishes across all active difficulty tiers,
- * and post a comprehensive official winner summary comment.
- */
-export const finalizePreviousDailyLeaderboards = async (): Promise<void> => {
-  try {
-    const today = getTodayDate();
-    const currentDate = new Date(today);
+const formatTime = (sec: number) => (sec < 60 ? `${sec}s` : `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, '0')}s`);
 
-    for (let i = 1; i <= 30; i++) {
-      const pastDateObj = new Date(currentDate);
-      pastDateObj.setDate(pastDateObj.getDate() - i);
-      const pastDate = pastDateObj.toISOString().split('T')[0] || '';
-      if (!pastDate) continue;
+export const getDailyPuzzleCounter = async (): Promise<number> =>
+  parseInt((await redis.get(KEYS.DAILY_COUNTER)) ?? '0', 10) || 0;
 
-      const finalizedKey = `podium_finalized:${pastDate}`;
-      const isFinalized = await redis.get(finalizedKey);
-      if (isFinalized) continue;
-
-      const postId = await redis.get(`date_post:${pastDate}`);
-      if (!postId) continue;
-
-      const postNum = await redis.get(`post_number:${postId}`);
-      const puzzleNumText = postNum ? `#${postNum}` : pastDate;
-
-      const formatVersion =
-        (await redis.get(`post_format_version:${postId}`)) ||
-        (await redis.get(`daily_format_version:${pastDate}`)) ||
-        'v1_two_tier';
-
-      type TierTarget = {
-        label: string;
-        tierLevel: number;
-        puzzleId: string | null;
-      };
-
-      const tierTargets: TierTarget[] = [];
-
-      if (formatVersion === 'v2_six_tier') {
-        for (const meta of DIFFICULTY_TIERS) {
-          let pId = await redis.get(`post_puzzle_tier:${postId}:${meta.key}`);
-          if (!pId) {
-            pId = await redis.get(KEYS.DAILY_TIER_PUZZLE(pastDate, meta.key));
-          }
-          if (pId) {
-            tierTargets.push({
-              label: `Tier ${meta.tier} • ${meta.name}`,
-              tierLevel: meta.tier,
-              puzzleId: pId,
-            });
-          }
-        }
-      } else if (formatVersion === 'single_daily') {
-        let pId = await redis.get(`post_puzzle:${postId}`);
-        if (!pId) {
-          const daily = await getDailyPuzzle(pastDate);
-          pId = daily?.puzzleId;
-        }
-        const tierStr = (await redis.get(`post_tier:${postId}`)) || (await redis.get(`daily_tier_chosen:${pastDate}`));
-        const diffStr = (await redis.get(`post_difficulty:${postId}`)) || (await redis.get(`daily_difficulty:${pastDate}`)) || 'medium';
-        const tierNum = tierStr ? parseInt(tierStr, 10) : (diffStr === 'hard' ? 4 : 2);
-        if (pId) {
-          tierTargets.push({
-            label: `Daily Puzzle (${diffStr === 'hard' ? 'Hard' : 'Medium'})`,
-            tierLevel: tierNum,
-            puzzleId: pId,
-          });
-        }
-      } else {
-        // v1_two_tier (or legacy)
-        // 1. Warm-Up / Easy companion
-        let easyId = await redis.get(`post_puzzle_easy:${postId}`);
-        if (!easyId) {
-          easyId = await redis.get(KEYS.DAILY_TIER_PUZZLE(pastDate, 'easy'));
-        }
-
-        // 2. Main Daily Challenge
-        const daily = await getDailyPuzzle(pastDate);
-        const mainId = daily?.puzzleId || (await redis.get(`post_puzzle:${postId}`));
-
-        if (easyId && easyId !== mainId) {
-          tierTargets.push({
-            label: 'Warm-Up (Easy)',
-            tierLevel: 2,
-            puzzleId: easyId,
-          });
-        }
-
-        if (mainId) {
-          tierTargets.push({
-            label: 'Daily Challenge',
-            tierLevel: 3,
-            puzzleId: mainId,
-          });
-        }
-      }
-
-      if (tierTargets.length === 0) continue;
-
-      // Mark as finalized to prevent duplicate processing
-      await redis.set(finalizedKey, 'true');
-
-      const formatTime = (sec: number) => {
-        if (sec < 60) return `${sec}s`;
-        const m = Math.floor(sec / 60);
-        const s = sec % 60;
-        return `${m}m ${s < 10 ? '0' : ''}${s}s`;
-      };
-
-      const medalIcons = ['🥇 1st Place', '🥈 2nd Place', '🥉 3rd Place'];
-      const tierSections: string[] = [];
-
-      for (const target of tierTargets) {
-        if (!target.puzzleId) continue;
-        const leaderboard = await getLeaderboard(target.puzzleId);
-
-        let sectionContent = '';
-        if (leaderboard.length === 0) {
-          sectionContent = '_No completed solutions recorded for this tier._';
-        } else {
-          const top3 = leaderboard.slice(0, 3);
-          const lines = await Promise.all(
-            top3.map(async (entry, idx) => {
-              const place = (idx + 1) as 1 | 2 | 3;
-              const username = entry.username.startsWith('u/') ? entry.username : `u/${entry.username}`;
-              const rawUsername = entry.username.replace(/^u\//, '');
-              // Award podium finish medal stats to player profile
-              await awardPodiumFinish(rawUsername, place);
-
-              return `• ${medalIcons[idx]}: ${username} — ${entry.score} pushes, ${entry.moveCount} steps (${formatTime(entry.solveTime)})`;
-            })
-          );
-          sectionContent = lines.join('\n\n');
-        }
-
-        tierSections.push(`#### ⚡ **${target.label}**\n\n${sectionContent}`);
-      }
-
-      const commentText =
-        `### 🏆 **Official Daily Puzzle ${puzzleNumText} Winners!**\n\n` +
-        `Congratulations to the podium solvers across all difficulty tiers!\n\n` +
-        `${tierSections.join('\n\n---\n\n')}\n\n` +
-        `Thank you to everyone who competed! The next daily puzzle is live now!`;
-
-      try {
-        const targetId = (postId.startsWith('t3_') ? postId : `t3_${postId}`) as `t3_${string}`;
-        const comment = await reddit.submitComment({
-          id: targetId,
-          text: commentText,
-        });
-        if (comment) {
-          await comment.distinguish(true);
-        }
-      } catch (err) {
-        console.error(`Failed to submit leaderboard summary comment on post ${postId}:`, err);
-      }
-    }
-  } catch (error) {
-    console.error('Error finalizing previous daily leaderboards:', error);
-  }
-};
-
-/**
- * Uploads preview banner to Reddit CDN if not cached, returns https://i.redd.it/... URL
- */
+/** Upload the share image to Reddit's CDN once and cache the URL. */
 export const getOrUploadShareImageUrl = async (): Promise<string | undefined> => {
   try {
-    const cachedUrl = await redis.get(SHARE_IMAGE_CACHE_KEY);
-    if (cachedUrl) {
-      return cachedUrl;
-    }
-
-    const uploaded = await media.upload({
-      url: PREVIEW_DATA_URL,
-      type: 'image',
-    });
-
+    const cached = await redis.get(SHARE_IMAGE_CACHE_KEY);
+    if (cached) return cached;
+    const uploaded = await media.upload({ url: PREVIEW_DATA_URL, type: 'image' });
     if (uploaded?.mediaUrl) {
       await redis.set(SHARE_IMAGE_CACHE_KEY, uploaded.mediaUrl);
       return uploaded.mediaUrl;
@@ -207,206 +31,91 @@ export const getOrUploadShareImageUrl = async (): Promise<string | undefined> =>
   return undefined;
 };
 
-/**
- * Get the current daily puzzle counter
- */
-export const getDailyPuzzleCounter = async (): Promise<number> => {
-  const count = await redis.get(DAILY_PUZZLE_COUNTER_KEY);
-  return count ? parseInt(count, 10) : 0;
-};
+export type DailyPostResult = { created: boolean; postId: string | null; number: number | null };
 
 /**
- * Increment and return the daily puzzle counter
+ * Post the daily for `date` (default: today, UTC), at most once per date. Scheduler retries, a
+ * moderator pressing the menu item, and app install all go through this lock.
  */
-const incrementDailyPuzzleCounter = async (): Promise<number> => {
-  const current = await getDailyPuzzleCounter();
-  const next = current + 1;
-  await redis.set(DAILY_PUZZLE_COUNTER_KEY, String(next));
-  return next;
-};
+export const createDailyPost = async (date = utcDate()): Promise<DailyPostResult> => {
+  const existing = await redis.get(KEYS.DATE_POST(date));
+  if (existing) return { created: false, postId: existing, number: null };
 
-const getTodayDate = (): string => {
-  const date = new Date();
-  return date.toISOString().split('T')[0] || '';
-};
+  // incrBy is atomic: exactly one caller sees 1 and gets to post.
+  const lock = await redis.incrBy(LOCK_KEY(date), 1);
+  await redis.expire(LOCK_KEY(date), LOCK_TTL_SECONDS);
+  if (lock !== 1) return { created: false, postId: (await redis.get(KEYS.DATE_POST(date))) ?? null, number: null };
 
-export const createDailyPost = async (puzzleId?: string, date?: string) => {
-  let targetDate = date;
-
-  if (puzzleId && !targetDate) {
-    targetDate = getProperDateFromPuzzleId(puzzleId) || undefined;
-  }
-
-  if (!targetDate) {
-    targetDate = getTodayDate();
-  }
-
-  if (puzzleId) {
-    const puzzle = await getPuzzle(puzzleId);
-    if (!puzzle) {
-      throw new Error(`Puzzle not found: ${puzzleId}`);
-    }
-    await assignDailyPuzzle(puzzleId, targetDate);
-  }
-
-  // Get and increment the daily puzzle counter
-  const dailyPuzzleNumber = await incrementDailyPuzzleCounter();
-
-  // Weekly rhythm (out of 10): easier early in the week, hardest on Saturday.
-  const difficulty10 = getWeeklyDailyDifficulty(targetDate);
-  const chosenTier: DailyDifficultyTier = dailyDifficultyToTier(difficulty10);
-  const difficultyLabel = `${difficulty10}/10`;
-  const difficultyLower: 'medium' | 'hard' = chosenTier <= 3 ? 'medium' : 'hard';
-
-  // Automatically ensure standard challenge puzzle exists (procedural generation if not found)
-  const standardPuzzle = await ensureDailyStandardPuzzle(targetDate, dailyPuzzleNumber);
-  await assignDailyPuzzle(standardPuzzle.id, targetDate);
-
-  const shareImageUrl = await getOrUploadShareImageUrl();
-  const title = `Daily Puzzle #${dailyPuzzleNumber} · ${difficultyLabel}`;
-  const post = await reddit.submitCustomPost({
-    title,
-    styles: shareImageUrl ? { shareImageUrl } : undefined,
-  });
-
-  if (post?.id) {
+  try {
+    const puzzle = await ensureDailyPuzzle(date);
+    const level = getDailyLevel(puzzle.difficulty10);
+    const number = await redis.incrBy(KEYS.DAILY_COUNTER, 1);
+    const shareImageUrl = await getOrUploadShareImageUrl();
+    const post = await reddit.submitCustomPost({
+      title: `Daily Puzzle #${number} · ${puzzle.difficulty10}/10 ${level.label}`,
+      styles: shareImageUrl ? { shareImageUrl } : undefined,
+    });
     await reddit.approve(post.id);
-    await redis.set(`post_puzzle:${post.id}`, standardPuzzle.id);
-    await redis.set(`puzzle_post:${standardPuzzle.id}`, post.id);
-    await redis.set(`post_number:${post.id}`, dailyPuzzleNumber.toString());
-    await redis.set(`date_post:${targetDate}`, post.id);
-    await redis.set(`number_post:${dailyPuzzleNumber}`, post.id);
-
-    await redis.set(`post_format_version:${post.id}`, 'single_daily');
-    await redis.set(`daily_format_version:${targetDate}`, 'single_daily');
-    await redis.set(`post_difficulty:${post.id}`, difficultyLower);
-    await redis.set(`post_tier:${post.id}`, String(chosenTier));
-    await redis.set(`daily_difficulty:${targetDate}`, difficultyLower);
-    await redis.set(`daily_tier_chosen:${targetDate}`, String(chosenTier));
+    await Promise.all([
+      redis.set(KEYS.POST_PUZZLE(post.id), puzzle.id),
+      redis.set(KEYS.PUZZLE_POST(puzzle.id), post.id),
+      redis.set(KEYS.POST_NUMBER(post.id), String(number)),
+      redis.set(KEYS.NUMBER_POST(number), post.id),
+      redis.set(KEYS.DATE_POST(date), post.id),
+    ]);
 
     try {
-      const scoresComment = await reddit.submitComment({
+      const scores = await reddit.submitComment({
         id: post.id,
-        text: `🏆 **--SCORES & COMMUNITY DISCUSSION--**\n\n**Daily Puzzle #${dailyPuzzleNumber} · ${difficultyLabel}** (Target: Par ${standardPuzzle.par || 0} Pushes)\n\nShare your level completion scores, step orders, and feedback below!\n\n• **Difficulty**: ${difficultyLabel}\n• **Bug Reports**: Let us know what happened and what device you are using.\n\nThank you for playing Block-Down!`,
+        text:
+          `🏆 **Scores for Daily Puzzle #${number}** · ${puzzle.difficulty10}/10 ${level.label} · par ${puzzle.par} launches\n\n` +
+          `Share your result from the game and it lands here. Bug reports welcome too: say what happened and which device you're on.`,
       });
-      if (scoresComment) {
-        await scoresComment.distinguish(true);
-        await redis.set(`post_scores_comment:${post.id}`, scoresComment.id);
-      }
+      await scores.distinguish(true);
+      await redis.set(SCORES_COMMENT_KEY(post.id), scores.id);
     } catch (err) {
-      console.error('Failed to submit stickied scores comment on daily post:', err);
+      console.error('Failed to post the scores comment:', err);
     }
+
+    await finalizePreviousDailyLeaderboards(date);
+    return { created: true, postId: post.id, number };
+  } catch (err) {
+    // Let a later attempt (scheduler retry or the mod menu) try again.
+    await redis.del(LOCK_KEY(date));
+    throw err;
   }
-
-  // Finalize past daily leaderboards & award top 3 podium wins
-  await finalizePreviousDailyLeaderboards();
-
-  return post;
 };
 
-export const createPost = createDailyPost;
-
 /**
- * Look up the Reddit post ID corresponding to a given puzzle ID or puzzle number.
- * Resolves to the most recent accurate puzzle posting when a puzzle is repeated.
+ * For each of the last 7 days before `today`: award podium places from that day's leaderboard and
+ * post a winners comment, once per date.
  */
-export const getPostIdForPuzzle = async (
-  puzzleId?: string,
-  puzzleNumber?: number
-): Promise<string | null> => {
-  // 1. If explicit puzzleNumber provided (e.g. Daily Puzzle #45), check if that exact post exists
-  if (puzzleNumber && puzzleNumber > 0) {
-    const numberPostId = await redis.get(`number_post:${puzzleNumber}`);
-    if (numberPostId) {
-      return numberPostId;
-    }
-  }
+export const finalizePreviousDailyLeaderboards = async (today = utcDate()): Promise<void> => {
+  const todayMs = Date.parse(`${today}T00:00:00Z`);
+  for (let i = 1; i <= 7; i++) {
+    const date = utcDate(0, todayMs - i * 86400000);
+    const postId = await redis.get(KEYS.DATE_POST(date));
+    if (!postId) continue;
+    const puzzle = await getPuzzle(dailyPuzzleId(date));
+    if (!puzzle) continue; // old push-rules day
+    if ((await redis.incrBy(`podium_finalized:${date}`, 1)) !== 1) continue;
 
-  if (!puzzleId) {
-    return context.postId || null;
-  }
+    const top = await getTopEntries(puzzle.id, 3);
+    for (const [i2, entry] of top.entries()) await awardPodiumFinish(entry.username, (i2 + 1) as 1 | 2 | 3);
 
-  // 2. If current context post matches this puzzle, player is actively playing in this post
-  if (context.postId) {
-    const ctxMappedPuzzle = await redis.get(`post_puzzle:${context.postId}`);
-    if (ctxMappedPuzzle === puzzleId) {
-      return context.postId;
-    }
-  }
-
-  // 3. Direct reverse mapping key (stores the most recent accurate post)
-  const mappedPostId = await redis.get(`puzzle_post:${puzzleId}`);
-  if (mappedPostId) {
-    return mappedPostId;
-  }
-
-  const puzzle = await getPuzzle(puzzleId);
-
-  // If this puzzle is explicitly part of the campaign / tutorial, it has no post
-  if (
-    puzzle &&
-    (puzzle.difficulty === 'easy' ||
-      puzzle.difficulty === 'medium' ||
-      puzzle.difficulty === 'hard' ||
-      puzzle.difficulty === 'tutorial')
-  ) {
-    return null;
-  }
-
-  // 4. For daily puzzles, check date mapping
-  const dailyDate = getProperDateFromPuzzleId(puzzleId);
-  if (dailyDate) {
-    const datePostId = await redis.get(`date_post:${dailyDate}`);
-    if (datePostId) {
-      await redis.set(`puzzle_post:${puzzleId}`, datePostId);
-      return datePostId;
-    }
-  }
-
-  // 5. Check if puzzle object contains postId
-  if (puzzle?.postId) {
-    await redis.set(`puzzle_post:${puzzleId}`, puzzle.postId);
-    return puzzle.postId;
-  }
-
-  // 6. Search recent posts in subreddit (ordered newest to oldest) to find the most recent accurate post
-  try {
-    const { subredditName } = context;
-    if (subredditName) {
-      const postsListing = await reddit.getNewPosts({
-        subredditName,
-        limit: 100,
+    const number = await redis.get(KEYS.POST_NUMBER(postId));
+    const medals = ['🥇', '🥈', '🥉'];
+    const lines = top.length
+      ? top.map((e, idx) => `${medals[idx]} u/${e.username} · ${e.launches} launches · ${formatTime(e.seconds)}`).join('\n\n')
+      : '_No ranked solves this time._';
+    try {
+      const comment = await reddit.submitComment({
+        id: postId as `t3_${string}`,
+        text: `### 🏆 Daily Puzzle ${number ? `#${number}` : date} winners\n\n${lines}\n\nPar was ${puzzle.par}. Today's puzzle is live now.`,
       });
-      const posts = await postsListing.all();
-      for (const p of posts) {
-        const storedPuzzleId = await redis.get(`post_puzzle:${p.id}`);
-        if (storedPuzzleId === puzzleId) {
-          await redis.set(`puzzle_post:${puzzleId}`, p.id);
-          return p.id;
-        }
-
-        const match = p.title?.match(/Daily Puzzle #(\d+)/i);
-        if (match && match[1]) {
-          const num = parseInt(match[1], 10);
-          const mappedToNum = await redis.get(`number_post:${num}`);
-          if (mappedToNum === p.id) {
-            const numPuzzleId = await redis.get(`post_puzzle:${p.id}`);
-            if (numPuzzleId === puzzleId) {
-              await redis.set(`puzzle_post:${puzzleId}`, p.id);
-              return p.id;
-            }
-          }
-        }
-      }
+      await comment.distinguish(true);
+    } catch (err) {
+      console.error(`Failed to post winners comment on ${postId}:`, err);
     }
-  } catch (err) {
-    console.warn('Failed searching recent subreddit posts for puzzle post ID:', err);
   }
-
-  // 7. Fallback to context.postId if available
-  if (context.postId) {
-    return context.postId;
-  }
-
-  return null;
 };

@@ -1,82 +1,48 @@
 import { context, redis } from '@devvit/web/server';
 import { Hono } from 'hono';
 import type { OnAppInstallRequest, OnPostDeleteRequest, TriggerResponse } from '@devvit/web/shared';
-
-import { createPost } from '../core/post';
+import { createDailyPost } from '../core/post';
 import { runLegacyMigration } from '../core/legacy';
+import { KEYS, getPuzzle } from '../core/puzzle';
 
 export const triggers = new Hono();
 
 triggers.post('/on-app-install', async (c) => {
   try {
-    const post = await createPost();
-
     const input = await c.req.json<OnAppInstallRequest>();
-
+    const result = await createDailyPost();
     return c.json<TriggerResponse>(
-      {
-        status: 'success',
-        message: `Post created in subreddit ${context.subredditName} with id ${post.id} (trigger: ${input.type})`,
-      },
+      { status: 'success', message: `Daily post ${result.postId ?? 'pending'} in ${context.subredditName} (trigger: ${input.type})` },
       200
     );
   } catch (error) {
     console.error(`Error creating post: ${error}`);
-    return c.json<TriggerResponse>(
-      {
-        status: 'error',
-        message: 'Failed to create post',
-      },
-      400
-    );
+    return c.json<TriggerResponse>({ status: 'error', message: 'Failed to create post' }, 400);
   }
 });
 
+/** A deleted daily frees its date, so a moderator can post that day's daily again. */
 triggers.post('/on-post-delete', async (c) => {
   try {
-    const input = await c.req.json<OnPostDeleteRequest>();
-    const { postId } = input;
-
+    const { postId } = await c.req.json<OnPostDeleteRequest>();
     if (postId) {
-      const storedNum = await redis.get(`post_number:${postId}`);
-      const promises = [
-        redis.del(`post_puzzle:${postId}`),
-        redis.del(`post_number:${postId}`),
-        redis.del(`main_app_post:${postId}`),
-      ];
-      if (storedNum) {
-        promises.push(redis.del(`number_post:${storedNum}`));
+      const [puzzleId, number] = await Promise.all([redis.get(KEYS.POST_PUZZLE(postId)), redis.get(KEYS.POST_NUMBER(postId))]);
+      const puzzle = puzzleId ? await getPuzzle(puzzleId) : null;
+      const dels = [redis.del(KEYS.POST_PUZZLE(postId)), redis.del(KEYS.POST_NUMBER(postId))];
+      if (number) dels.push(redis.del(KEYS.NUMBER_POST(parseInt(number, 10))));
+      if (puzzle) {
+        dels.push(redis.del(KEYS.PUZZLE_POST(puzzle.id)));
+        if ((await redis.get(KEYS.DATE_POST(puzzle.date))) === postId) {
+          dels.push(redis.del(KEYS.DATE_POST(puzzle.date)), redis.del(`daily_lock:${puzzle.date}`));
+        }
       }
-      await Promise.all(promises);
+      await Promise.all(dels);
     }
-
-    return c.json<TriggerResponse>(
-      {
-        status: 'success',
-        message: `Cleaned up mapping for deleted post ${postId}`,
-      },
-      200
-    );
+    return c.json<TriggerResponse>({ status: 'success', message: `Cleaned up mapping for deleted post ${postId}` }, 200);
   } catch (error) {
     console.error(`Error handling onPostDelete trigger: ${error}`);
-    return c.json<TriggerResponse>(
-      {
-        status: 'error',
-        message: 'Failed to handle post deletion trigger',
-      },
-      400
-    );
+    return c.json<TriggerResponse>({ status: 'error', message: 'Failed to handle post deletion trigger' }, 400);
   }
-});
-
-triggers.post('/on-comment-create', async (c) => {
-  return c.json<TriggerResponse>(
-    {
-      status: 'success',
-      message: 'Comment creation auto-verification disabled.',
-    },
-    200
-  );
 });
 
 triggers.post('/on-app-upgrade', async (c) => {
@@ -85,9 +51,7 @@ triggers.post('/on-app-upgrade', async (c) => {
     return c.json<TriggerResponse>(
       {
         status: 'success',
-        message: result.skipped
-          ? 'Legacy Whisps migration already completed'
-          : `Legacy Whisps migration: checked ${result.checked}, converted ${result.converted}`,
+        message: result.skipped ? 'Legacy Whisps migration already completed' : `Legacy Whisps migration: checked ${result.checked}, converted ${result.converted}`,
       },
       200
     );

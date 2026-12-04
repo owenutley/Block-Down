@@ -7,7 +7,6 @@ import {
   getLegacyAwardsFor,
   runLegacyMigration,
 } from './legacy';
-import { createPuzzle } from './puzzle';
 
 test('converts an old Light Whisps balance into a permanent legacy award', async () => {
   await redis.set('user_currency:Alice', '1200');
@@ -52,18 +51,7 @@ test('leaderboard lookup is case-insensitive', async () => {
 test('one-time migration converts known players from analytics and daily leaderboards', async () => {
   await redis.set('analytics:users:all', JSON.stringify(['bob']));
   await redis.set('user_currency:bob', '300');
-  await createPuzzle({
-    id: 'daily-2026-11-01',
-    name: 'Daily',
-    difficulty: 'daily',
-    width: 9,
-    height: 9,
-    player: { x: 0, y: 0 },
-    walls: [],
-    blocks: [],
-    targets: [],
-    createdAt: 0,
-  });
+  await redis.set('puzzles:daily', JSON.stringify(['daily-2026-11-01']));
   await redis.set(
     'leaderboard:daily-2026-11-01',
     JSON.stringify([{ username: 'Carol', score: 5, solveTime: 30, moveCount: 20, timestamp: 0 }])

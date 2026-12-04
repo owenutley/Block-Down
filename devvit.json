@@ -22,11 +22,18 @@
   "menu": {
     "items": [
       {
-        "label": "Create a new post",
-        "description": "Post today's Daily Puzzle",
+        "label": "Post today's daily",
+        "description": "Post today's Daily Puzzle (opens it if it already exists)",
         "location": "subreddit",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/post-create"
+      },
+      {
+        "label": "Block Down stats",
+        "description": "Today's solves at a glance (full history: \ud83d\udcca in any daily post)",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/stats"
       }
     ]
   },
@@ -49,7 +56,7 @@
       },
       "daily-pipeline": {
         "endpoint": "/internal/scheduler/daily-pipeline",
-        "cron": "*/5 * * * *"
+        "cron": "17 * * * *"
       }
     }
   },

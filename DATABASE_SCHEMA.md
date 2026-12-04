@@ -1,153 +1,73 @@
-# Block Down — Legacy Redis Database Schema
+# Block Down Redis Schema
 
-This document records how data was stored in Redis across the application (including legacy Dev Panel, puzzle, post-mapping, user progression, shop, analytics, and mini-game systems) to prevent key-naming conflicts when building or migrating features.
+All data lives in the app's Devvit Redis. Keys below are what the launch-rules game reads and writes.
+Data from the old push-rules game (see "Legacy keys") is left in place and only read to detect retired posts and for the one-time Light Whisps migration.
 
----
+## Puzzles and posts
 
-## 1. Puzzles & Daily Scheduling (`src/server/core/puzzle.ts`, `src/server/core/post.ts`)
+| Key | Type | Value |
+|---|---|---|
+| `puzzle_v2:{puzzleId}` | string (JSON) | `Puzzle` (`src/shared/types.ts`): board, cubes, beacons, par, solution, `difficulty10`, `date`. Daily ids are `daily-YYYY-MM-DD`. |
+| `post_puzzle_v2:{postId}` | string | Puzzle id shown in that post. |
+| `puzzle_post_v2:{puzzleId}` | string | Post id for that puzzle (used for score comments). |
+| `date_post:{date}` | string | Post id of that date's daily. Shared with the old game. |
+| `post_number:{postId}` / `number_post:{n}` | string | Daily number ↔ post id. Shared with the old game. |
+| `daily-puzzle-counter` | string (int) | Last daily number. Incremented atomically with `incrBy`. |
+| `daily_lock:{date}` | string (int) | Once-per-date posting lock. The caller whose `incrBy` returns 1 posts. 48h TTL. Cleared if posting fails or the daily post is deleted. |
+| `post_scores_comment:{postId}` | string | Id of the pinned scores comment. |
+| `podium_finalized:{date}` | string (int) | Set once a date's podium has been awarded (via `incrBy`, so it runs once). |
+| `daily_pipeline:ready:{date}` | string (JSON) | Pre-generated puzzle waiting for that date. 7-day TTL. |
+| `daily_pipeline:attempt:{date}` | string (int) | Pipeline attempt counter (seeds each attempt differently). 7-day TTL. |
+| `post_share_image_url_v4` | string | Cached Reddit CDN URL of the share image. |
 
-| Key Pattern | Value Format | Notes |
-| :--- | :--- | :--- |
-| `puzzle:{id}` | JSON (`Puzzle`) | Individual puzzle definition |
-| `puzzles:{difficulty}` | JSON (`string[]`) | Array of puzzle IDs (`tutorial`, `daily`, `easy`, `medium`, `hard`, `splash`) |
-| `puzzles:community` | JSON (`string[]`) | Community-created puzzle IDs |
-| `community_puzzles` | JSON (`Puzzle[]`) | Legacy community puzzles array (from early Dev Panel dump/remove) |
-| `daily:{YYYY-MM-DD}` | JSON (`DailyPuzzle`) | Assigned main daily puzzle for date |
-| `daily_tier:{YYYY-MM-DD}:{tier}` | JSON / string | Assigned puzzle for a daily tier (`easy`, `standard`, `very-easy`, `extreme`, etc.) |
-| `daily_format_version:{YYYY-MM-DD}` | string | `'v1_two_tier' \| 'v2_six_tier' \| 'single_daily'` |
-| `daily_difficulty:{YYYY-MM-DD}` | string | Difficulty string for that date |
-| `daily_tier_chosen:{YYYY-MM-DD}` | string | Chosen tier for that date |
-| `current:daily` | JSON (`DailyPuzzle`) | Today's active daily puzzle |
-| `upcoming:puzzles` | JSON (`string[]`) | Queue of upcoming puzzle IDs |
-| `past:puzzles` | JSON (`string[]`) | Archived puzzle IDs |
-| `active:{type}` | string (`puzzleId`) | Active puzzle for `'splash'` or `'tutorial'` |
-| `stats:{puzzleId}` | JSON | Per-puzzle solve/attempt stats |
-| `leaderboard:{puzzleId}` | JSON (`LeaderboardEntry[]`) | Per-puzzle leaderboard entries |
-| `daily-puzzle-counter` | string (integer) | Sequential daily puzzle counter |
-| `podium_finalized:{YYYY-MM-DD}` | `'true'` | Whether daily podium was finalized |
-| `post_share_image_url_v2` | string (URL) | Cached Reddit media URL for share image |
+## Leaderboards and runs
 
-### Post ↔ Puzzle Mappings (`src/server/core/post.ts`)
-| Key Pattern | Value Format | Notes |
-| :--- | :--- | :--- |
-| `date_post:{YYYY-MM-DD}` | string (`postId`, e.g. `t3_...`) | Maps date to Reddit post ID |
-| `post_puzzle:{postId}` | string (`puzzleId`) | Maps Reddit post ID (with or without `t3_`) to puzzle ID |
-| `post_puzzle_easy:{postId}` | string (`puzzleId`) | Maps post ID to easy warm-up puzzle ID |
-| `post_puzzle_tier:{postId}:{tierKey}` | string (`puzzleId`) | Maps post ID + tier key to puzzle ID |
-| `puzzle_post:{puzzleId}` | string (`postId`) | Reverse map from puzzle ID to post ID |
-| `post_number:{postId}` | string (integer) | Daily number for a post |
-| `number_post:{number}` | string (`postId`) | Reverse map from daily number to post ID |
-| `post_format_version:{postId}` | string | Daily format version for post |
-| `post_difficulty:{postId}` | string | Difficulty string for post |
-| `post_tier:{postId}` | string | Tier string for post |
-| `post_scores_comment:{postId}` | string (`commentId`) | Pinned scores comment ID on daily post |
-| `active_main_game_post_id` | string (`postId`) | Active Main Game (Open World / Story Mode) Reddit post ID |
+| Key | Type | Value |
+|---|---|---|
+| `lb:{puzzleId}` | sorted set | Member = username, score = `launches * 100000 + seconds`. Lower is better. One entry per player (first ranked solve). |
+| `solves:{puzzleId}` | string (int) | Count of first solves, ranked or not. |
+| `run_start:{puzzleId}:{user}` | string (ms) | When the player first opened the puzzle in the game view. Solve time is measured from here. 14-day TTL. |
+| `result_v2:{puzzleId}:{user}` | string (JSON) | The player's first finished run: `launches`, `seconds`, `stars`, `revealed`, `ranked`. 30-day TTL. |
+| `solution_revealed_v2:{puzzleId}:{user}` | string | Set when a player reveals the solution before solving. 30-day TTL. |
 
----
+## Daily stats (no goal yet)
 
-## 2. User Progress, Economy & Cosmetics (`src/server/core/progress.ts`, `src/server/core/shop.ts`, `src/server/core/story.ts`)
+| Key | Type | Value |
+|---|---|---|
+| `daily_stats:{puzzleId}` | hash | `views` (every game open), `players` (signed-in first opens), `solved` (first solves), `ranked`, `atPar`, `revealed`, `launchesTotal`, `secondsTotal`, `timed`. Updated with `hIncrBy`. |
+| `stats:total` | hash | Lifetime `solved` and `atPar`. |
+| `mod_check:{subreddit}:{user}` | string | Cached moderator check (`'1'`/`'0'`), 1h TTL. |
 
-| Key Pattern | Value Format | Notes |
-| :--- | :--- | :--- |
-| `user_progress:{username}` | JSON (`string[]`) | Completed puzzle IDs |
-| `user_attempts:{username}` | JSON (`string[]`) | Attempted puzzle IDs |
-| `user_currency:{username}` | string (integer) | **Retired.** Old Light Whisps balance; converted to a legacy award and deleted (see `core/legacy.ts`) |
-| `legacy_awards` | hash (lowercase username → JSON `{ whisps, rank, convertedAt }`) | Permanent legacy badge for players who held Light Whisps |
-| `legacy_awards_announced` | hash (lowercase username → `1`) | Player has seen the "Whisps retired" notice |
-| `legacy_migration:v1:done` | string (timestamp) | One-time conversion sweep has run (`onAppUpgrade`) |
-| `user_stars:{username}` | string / JSON | Total stars earned |
-| `user_streak:{username}` | JSON | Daily play streak object |
-| `user_podiums:{username}` | JSON | Podium finish counts |
-| `user_freezes:{username}` | JSON | Streak freeze tracking |
-| `user_distinct_stats:{username}` | JSON | Distinct solve/move stats |
-| `user_solve_dates:{username}` | JSON (`string[]`) | Dates solved (`YYYY-MM-DD`) |
-| `daily_start_bonus:{username}:{YYYY-MM-DD}` | `'true'` | Daily start bonus claimed flag |
-| `daily_share_reward:{username}:{YYYY-MM-DD}` | `'true'` | Daily score-share reward claimed flag |
-| `user_subscribed:{username}` | `'true' \| 'false'` | Subreddit subscription status |
-| `user_active_theme:{username}` | string (`ThemeId`) | Equipped board theme |
-| `user_purchased_themes:{username}` | JSON (`ThemeId[]`) | Unlocked board themes |
-| `user_active_char:{username}` | string | Equipped character skin |
-| `user_purchased_chars:{username}` | JSON (`string[]`) | Unlocked character skins |
-| `user_active_trail:{username}` | string (`TrailId`) | Equipped slide trail |
-| `user_purchased_trails:{username}` | JSON (`TrailId[]`) | Unlocked slide trails |
-| `user_earned_tier:{tier}:{username}` | `'true'` | Campaign tier earned (`easy`, `medium`, `hard`) |
-| `user_earned_streak_{milestone}:{username}` | `'true'` | Streak milestone reward claimed |
-| `user_story_progress:{username}` | JSON | Story mode chamber completion (`ch{chapter}_{chamber}`) |
+Moderators see these in the 📊 panel inside any daily post, or as a one-line summary from the subreddit menu item "Block Down stats".
 
----
+## Players
 
-## 3. Themes, Tutorials & Community Vault (`src/server/core/theme.ts`, `src/server/core/howto.ts`, `src/server/core/communityVault.ts`, `src/server/core/count.ts`)
+| Key | Type | Value |
+|---|---|---|
+| `user_progress:{user}` | string (JSON) | Completed puzzle ids. |
+| `user_attempts:{user}` | string (JSON) | Attempted puzzle ids. |
+| `user_stars:{user}` | string (JSON) | Best stars per puzzle id. |
+| `user_streak:{user}` | string (JSON) | `currentStreak`, `maxStreak`, `lastSolvedDate`. Only today's daily counts. |
+| `user_freezes:{user}` | string (JSON) | Streak freezes used. |
+| `user_solve_dates:{user}` | string (JSON) | Dates with a daily solve. |
+| `user_distinct_stats:{user}` | string (JSON) | Lifetime totals. |
+| `user_podiums:{user}` | string (JSON) | Podium counts. |
+| `user_subscribed:{user}` | string | `'true'` once they join from the game. |
 
-| Key Pattern | Value Format | Notes |
-| :--- | :--- | :--- |
-| `custom_theme_config:{themeId}` | JSON (`ThemeConfig`) | Custom theme overrides from Dev Panel |
-| `custom_themes_list` | JSON (`ThemeId[]`) | List of customized theme IDs |
-| `tutorial:pages` | JSON (`TutorialPage[]`) | Ordered How-To / Tutorial pages |
-| `community_vault:{weekYear}:solves` | string (integer, 30d TTL) | Co-op weekly community solve counter |
-| `count` | string (integer) | Simple global counter |
+Player keys get a 30-day TTL, refreshed on activity.
 
----
+## Legacy awards (Light Whisps retirement)
 
-## 4. Weekly Challenges (`src/server/core/weeklyChallenge.ts`)
+| Key | Type | Value |
+|---|---|---|
+| `legacy_awards` | hash | lowercase username → `LegacyAward` JSON. |
+| `legacy_awards_announced` | hash | lowercase username → `'1'` once the player has seen the banner. |
+| `legacy_migration:v1:done` | string | Timestamp of the one-time migration. |
 
-| Key Pattern | Value Format | Notes |
-| :--- | :--- | :--- |
-| `weekly:{weekId}:puzzles` | JSON (`string[]`) | Submitted puzzle IDs for week |
-| `weekly:{weekId}:author:{usernameLower}` | string (`puzzleId`) | Author's submission for week |
-| `weekly:{weekId}:user:{usernameLower}` | JSON | User entry for next/current week |
-| `weekly:{weekId}:stats:{puzzleId}` | JSON | Per-submission solve/attempt stats |
-| `weekly:{weekId}:archive` | JSON | Archived weekly contest results |
-| `user:awards:{usernameLower}` | JSON | User's weekly creator trophies |
-| `weekly:rewards:pending:{usernameLower}` | JSON | Unclaimed weekly contest rewards |
+## Analytics
 
----
+`analytics:*` keys (unique players, daily active users, event counts), unchanged. See `src/server/core/analytics.ts`.
 
-## 5. Slide Match (`src/server/core/slideMatch.ts`)
+## Legacy keys (old push-rules game, read-only)
 
-| Key Pattern | Value Format | Notes |
-| :--- | :--- | :--- |
-| `slidematch:puzzle:{id}` | JSON (`SlideMatchPuzzle`) | Individual Slide Match stage |
-| `slidematch:puzzles:{difficulty}` | JSON (`string[]`) | Stage IDs by difficulty (`easy`, `medium`, `hard`) |
-| `slidematch:progress:{username}` | JSON | Completed Slide Match stages |
-| `slidematch:stars:{username}` | JSON | Stars per stage |
-| `slidematch:best_slides:{username}` | JSON | Best slide counts per stage |
-| `slidematch:endless:{username}` | JSON (`SlideMatchEndlessStats`) | Endless Speed Rush personal stats |
-| `slidematch:endless_last_reward_date:{username}` | string (`YYYY-MM-DD`) | Last daily reward date for Endless |
-| `slidematch:leaderboard:speed_rush_all_time` | JSON (`SlideMatchLeaderboardEntry[]`) | All-time Speed Rush leaderboard |
-| `slidematch:total_record_attempts` | string (integer) | Total Endless runs recorded |
-| `slidematch:next_scheduled_stage` | string (`stageId`) | Scheduled stage ID for weekly post |
-| `slidematch:initialized:v1` | `'true'` | Default stages seeded flag |
-
----
-
-## 6. Surveys & Lichtenberg Book (`src/server/core/survey.ts`, `src/server/core/bookProgress.ts`)
-
-| Key Pattern | Value Format | Notes |
-| :--- | :--- | :--- |
-| `survey:{id}` | JSON (`SurveyPostData`) | Survey metadata & options |
-| `survey_post:{postId}` | string (`surveyId`) | Maps Reddit post ID to survey ID |
-| `survey_votes:{id}` | JSON | Aggregated vote counts per option |
-| `survey_user_vote:{id}:{username}` | JSON | User's vote record |
-| `surveys:all_list` | JSON (`string[]`) | List of all survey IDs |
-| `user_book_points:{username}` | string (integer) | Lichtenberg Book points total |
-| `book_activity_lock:{activity}:{username}` | `'true'` (90d TTL) | Deduplication lock for book point awards |
-
----
-
-## 7. Analytics (`src/server/core/analytics.ts`)
-
-| Key Pattern | Value Format | Notes |
-| :--- | :--- | :--- |
-| `analytics:users:all` | JSON (`string[]`) | All unique usernames tracked |
-| `analytics:dau:{YYYY-MM-DD}` | JSON (`string[]`) | Daily active usernames |
-| `analytics:events:total` | JSON (`Record<string, number>`) | Cumulative event counts |
-| `analytics:events:daily:{YYYY-MM-DD}` | JSON (`Record<string, number>`) | Daily event counts |
-| `analytics:dates:list` | JSON (`string[]`) | Tracked dates index |
-
-
-## Daily puzzle pipeline (`src/server/core/dailyPipeline.ts`)
-
-| Key | Type | Purpose |
-| --- | --- | --- |
-| `daily_pipeline:ready:{YYYY-MM-DD}` | string (JSON `GeneratedPuzzle`) | Verified puzzle pre-generated for that date; consumed by the daily post (7-day TTL) |
-| `daily_pipeline:progress:{YYYY-MM-DD}` | string (JSON `{ difficulty10, seedCursor, closest, attempts }`) | Generator progress between scheduler slices (7-day TTL) |
+`puzzle:{id}`, `post_puzzle:{postId}` (its presence marks a post as retired), `leaderboard:{id}`, `puzzles:daily` (read by the Whisps migration), `user_currency:{user}` (converted to legacy awards), and the old tier/format keys (`daily:*`, `daily_tier:*`, `post_format_version:*`, …). Nothing writes these any more; they can be deleted once you no longer need old leaderboards.

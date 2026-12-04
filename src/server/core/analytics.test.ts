@@ -14,7 +14,7 @@ test('records an event and adds username to unique players and DAU sets', async 
 test('accumulates multiple actions and solves', async () => {
   await recordAnalyticsEvent('player1', 'game_start');
   await recordAnalyticsEvent('player1', 'game_solve_completed');
-  await recordAnalyticsEvent('player2', 'screen_view_shop');
+  await recordAnalyticsEvent('player2', 'screen_view_howto');
 
   const data = await getAnalyticsDashboardData();
   expect(data.totalUniquePlayers).toBeGreaterThanOrEqual(2);
