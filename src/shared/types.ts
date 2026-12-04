@@ -6,6 +6,8 @@ export type LaunchDir = 'Up' | 'Down' | 'Left' | 'Right';
 export type LaunchMove = { block: number; dir: LaunchDir };
 /** 'void' (space): no border, a launch toward nothing flies off. 'wall': the board edge stops cubes. */
 export type EdgeRule = 'void' | 'wall';
+/** 'catch': a cell sliding onto its own port stops there (other colors pass over). 'pass': ports don't stop anything. */
+export type PortRule = 'catch' | 'pass';
 
 export type PlacedCube = { color: CubeColor; x: number; y: number };
 
@@ -14,6 +16,8 @@ export type Puzzle = {
   id: string;
   rules: 'launch';
   edges: EdgeRule;
+  /** Missing on puzzles generated before ports caught cells: treat as 'pass'. */
+  ports?: PortRule;
   width: number;
   height: number;
   walls: Position[];

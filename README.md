@@ -1,13 +1,13 @@
 # Block Down
 
-**Block Down** is a daily space puzzle for Reddit, built with **Devvit Web**. Every day a new 9×9 puzzle is posted to the subreddit. Tap a fuel cell and a little tug drone latches on, then launch it: with nothing to slow it down in space, it drifts until an asteroid or another cell stops it. There's no border, so a cell launched toward nothing is lost and you restart. Dock every cell in its matching port (cyan cells carry fuel, amber cells carry salvage) in as few launches as possible.
+**Block Down** is a daily space puzzle for Reddit, built with **Devvit Web**. Every day a new 9×9 puzzle is posted to the subreddit. Tap a fuel cell and a little tug drone latches on, then launch it: with nothing to slow it down in space, it drifts until an asteroid or another cell stops it, or until it slides onto its own port and the port's clamps catch it. There's no border, so a cell launched toward nothing is lost and you restart. Dock every cell in its matching port (cyan cells carry fuel, amber cells carry salvage) in as few launches as possible.
 
 ---
 
 ## How It Plays
 
 * **Launching**: tap a fuel cell so the tug latches on, then swipe, press an arrow key, or tap a landing marker.
-* **Space**: launches only stop against asteroids or other cells. Red ✕ markers show launches that drift off.
+* **Space**: launches stop against asteroids or other cells, or on the cell's own port. Ports only catch their own color; other cells pass over them. A docked cell can be launched back out. Red ✕ markers show launches that drift off.
 * **Par and stars**: par is the exact minimum number of launches. 3 stars at par, 2 within two launches.
 * **Collisions**: every daily's par solution needs at least one launch that stops against another cell.
 * **Undo / Restart / Show solution**: `U` undoes, `R` restarts, Space switches cell. Revealing the solution before solving keeps you off the leaderboard.

@@ -5,7 +5,7 @@ import { getTopEntries } from './leaderboard';
 import { awardPodiumFinish } from './progress';
 import { getDailyLevel, utcDate } from '../../shared/dailyDifficulty';
 
-const SHARE_IMAGE_CACHE_KEY = 'post_share_image_url_v4';
+const SHARE_IMAGE_CACHE_KEY = 'post_share_image_url_v6';
 const LOCK_KEY = (date: string) => `daily_lock:${date}`;
 const LOCK_TTL_SECONDS = 60 * 60 * 48;
 export const SCORES_COMMENT_KEY = (postId: string) => `post_scores_comment:${postId}`;

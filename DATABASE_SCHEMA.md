@@ -18,7 +18,7 @@ Data from the old push-rules game (see "Legacy keys") is left in place and only 
 | `podium_finalized:{date}` | string (int) | Set once a date's podium has been awarded (via `incrBy`, so it runs once). |
 | `daily_pipeline:ready:{date}` | string (JSON) | Pre-generated puzzle waiting for that date. 7-day TTL. |
 | `daily_pipeline:attempt:{date}` | string (int) | Pipeline attempt counter (seeds each attempt differently). 7-day TTL. |
-| `post_share_image_url_v4` | string | Cached Reddit CDN URL of the share image. |
+| `post_share_image_url_v6` | string | Cached Reddit CDN URL of the share image. |
 
 ## Leaderboards and runs
 

@@ -2,11 +2,12 @@
  * Block Down launch rules: the single source of truth for movement.
  * The client, the server's solve verification and the generator's solver all use these functions.
  *
- * The robot climbs into a cube and launches it in one of four directions. The cube slides until an
- * asteroid (wall) or another cube stops it. With 'void' edges there is no border: a cube launched
- * toward nothing flies off and the run is lost.
+ * The tug latches onto a fuel cell and launches it in one of four directions. The cell slides until an
+ * asteroid (wall) or another cell stops it, or (with 'catch' ports) it slides onto its own port and
+ * the port's clamps catch it; other colors pass over. With 'void' edges there is no border: a cell
+ * launched toward nothing flies off and the run is lost. A docked cell can be launched back out.
  */
-import type { EdgeRule, LaunchDir, LaunchMove, Position, Puzzle } from './types';
+import type { EdgeRule, LaunchDir, LaunchMove, PortRule, Position, Puzzle } from './types';
 
 export const DIRS: readonly LaunchDir[] = ['Up', 'Down', 'Left', 'Right'];
 export const DX: readonly number[] = [0, 0, -1, 1];
@@ -21,12 +22,20 @@ export type LaunchBoard = {
   /** Target cell for each cube, in cube order. */
   targets: number[];
   edges: EdgeRule;
+  ports: PortRule;
 };
 
-export const boardFromPuzzle = (p: Pick<Puzzle, 'width' | 'height' | 'walls' | 'targets' | 'edges'>): LaunchBoard => {
+export const boardFromPuzzle = (p: Pick<Puzzle, 'width' | 'height' | 'walls' | 'targets' | 'edges' | 'ports'>): LaunchBoard => {
   const walls = new Uint8Array(p.width * p.height);
   for (const w of p.walls) walls[w.y * p.width + w.x] = 1;
-  return { width: p.width, height: p.height, walls, targets: p.targets.map((t) => t.y * p.width + t.x), edges: p.edges };
+  return {
+    width: p.width,
+    height: p.height,
+    walls,
+    targets: p.targets.map((t) => t.y * p.width + t.x),
+    edges: p.edges,
+    ports: p.ports ?? 'pass',
+  };
 };
 
 export const cellsFromPuzzle = (p: Pick<Puzzle, 'width' | 'blocks'>): number[] => p.blocks.map((b) => b.y * p.width + b.x);
@@ -34,8 +43,9 @@ export const cellsFromPuzzle = (p: Pick<Puzzle, 'width' | 'blocks'>): number[] =
 export const toPosition = (cell: number, width: number): Position => ({ x: cell % width, y: Math.floor(cell / width) });
 
 /**
- * Where cube `i` stops when launched in direction `d` (cell index), or -1 if it flies off the board
- * (void edges only). Returns its own cell if it can't move.
+ * Where cell `i` stops when launched in direction `d` (cell index), or -1 if it flies off the board
+ * (void edges only). Returns its own cell if it can't move. With 'catch' ports a cell stops on the
+ * first tile it reaches that is its own port.
  */
 export const slideStop = (board: LaunchBoard, cells: readonly number[], i: number, d: number): number => {
   const { width: W, height: H, walls } = board;
@@ -49,6 +59,7 @@ export const slideStop = (board: LaunchBoard, cells: readonly number[], i: numbe
     if (walls[n] || cells.some((c, j) => j !== i && c === n)) break;
     x = nx;
     y = ny;
+    if (board.ports === 'catch' && n === board.targets[i]) break;
   }
   return y * W + x;
 };
@@ -71,7 +82,9 @@ export const launch = (board: LaunchBoard, cells: readonly number[], move: Launc
   const bx = (stop % board.width) + DX[d]!;
   const by = Math.floor(stop / board.width) + DY[d]!;
   const inside = bx >= 0 && by >= 0 && bx < board.width && by < board.height;
-  const stoppedByCube = inside && next.some((c, j) => j !== move.block && c === by * board.width + bx);
+  // A cell caught by its own port didn't need the cell ahead of it, so that isn't a cell-on-cell stop.
+  const caught = board.ports === 'catch' && stop === board.targets[move.block];
+  const stoppedByCube = !caught && inside && next.some((c, j) => j !== move.block && c === by * board.width + bx);
   return { kind: 'moved', cells: next, from, to: stop, stoppedByCube };
 };
 
@@ -90,7 +103,10 @@ export type ReplayResult = { solved: boolean; launches: number; flewOff: boolean
  * Replay a full move list from the start position. Stuck launches are rejected (the client never
  * sends them), a fly-off ends the run, and moves after the solve are ignored.
  */
-export const replayLaunches = (puzzle: Pick<Puzzle, 'width' | 'height' | 'walls' | 'targets' | 'edges' | 'blocks'>, moves: readonly LaunchMove[]): ReplayResult => {
+export const replayLaunches = (
+  puzzle: Pick<Puzzle, 'width' | 'height' | 'walls' | 'targets' | 'edges' | 'ports' | 'blocks'>,
+  moves: readonly LaunchMove[]
+): ReplayResult => {
   const board = boardFromPuzzle(puzzle);
   let cells = cellsFromPuzzle(puzzle);
   let launches = 0;

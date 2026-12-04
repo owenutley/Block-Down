@@ -4,47 +4,59 @@ import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { trpc } from './trpc';
 import { SpaceBoard, type BoardCube } from './components/SpaceBoard';
+import { boardFromPuzzle, cellsFromPuzzle, launch, toPosition } from '../shared/launchRules';
+import { DEMO } from '../shared/demoPuzzle';
 import { openGame, openPost } from './utils/navigation';
 import { starText } from './game/format';
 import { Streak } from './components/Icons';
 
 type Summary = Awaited<ReturnType<typeof trpc.daily.summary.query>>;
 
-/**
- * A fixed showcase scene (not today's puzzle, so nobody studies the board before their timer starts).
- * The tug launches the cyan fuel cell right; it stops against the asteroid and docks in its port, on a loop.
- */
-const SCENE = {
-  walls: [
-    { x: 7, y: 4 }, { x: 2, y: 1 }, { x: 3, y: 1 }, { x: 8, y: 0 }, { x: 0, y: 6 }, { x: 5, y: 7 },
-    { x: 6, y: 7 }, { x: 1, y: 8 }, { x: 4, y: 3 }, { x: 8, y: 7 },
-  ],
-  targets: [
-    { color: 'blue' as const, x: 6, y: 4 },
-    { color: 'yellow' as const, x: 2, y: 6 },
-  ],
-};
+const STEP_MS = 1500;
+const SLIDE_MS = 480;
+const FADE_MS = 300;
+
+/** Board positions after each launch of the demo solution (frame 0 = start). */
+const DEMO_FRAMES: number[][] = (() => {
+  const board = boardFromPuzzle(DEMO);
+  const frames = [cellsFromPuzzle(DEMO)];
+  for (const move of DEMO.solution) {
+    const r = launch(board, frames[frames.length - 1]!, move);
+    frames.push(r.kind === 'moved' ? r.cells : frames[frames.length - 1]!);
+  }
+  return frames;
+})();
 
 /**
- * The loop: the tug launches the cell into its port, it docks, both fade out, then fade back in at
- * the start. Each phase says where things are, whether they're shown, and how long until the next.
+ * The loop, as a list of beats: `step` launches done, whether the tug is thrusting, whether the scene
+ * is faded out, and how long the beat lasts. After the last launch the solved board holds, everything
+ * fades out, snaps back to the start while hidden, and fades back in.
  */
-type Phase = 'start' | 'launch' | 'docked' | 'fade' | 'reset';
-const PHASES: Record<Phase, { next: Phase; holdMs: number; x: number; home: boolean; hidden: boolean; moveMs: number }> = {
-  start: { next: 'launch', holdMs: 1000, x: 1, home: false, hidden: false, moveMs: 300 },
-  launch: { next: 'docked', holdMs: 420, x: 6, home: false, hidden: false, moveMs: 420 },
-  docked: { next: 'fade', holdMs: 1400, x: 6, home: true, hidden: false, moveMs: 0 },
-  fade: { next: 'reset', holdMs: 320, x: 6, home: true, hidden: true, moveMs: 300 },
-  reset: { next: 'start', holdMs: 60, x: 1, home: false, hidden: true, moveMs: 0 },
-};
+type Beat = { step: number; thrust: boolean; hidden: boolean; fade: boolean; jump: boolean; ms: number };
+const N = DEMO.solution.length;
+const BEATS: Beat[] = [
+  { step: 0, thrust: false, hidden: false, fade: true, jump: false, ms: STEP_MS },
+  ...Array.from({ length: N }, (_, i) => [
+    { step: i + 1, thrust: true, hidden: false, fade: false, jump: false, ms: SLIDE_MS },
+    { step: i + 1, thrust: false, hidden: false, fade: false, jump: false, ms: STEP_MS - SLIDE_MS },
+  ]).flat(),
+  { step: N, thrust: false, hidden: false, fade: false, jump: false, ms: STEP_MS },
+  { step: N, thrust: false, hidden: true, fade: true, jump: false, ms: FADE_MS + 20 },
+  { step: 0, thrust: false, hidden: true, fade: false, jump: true, ms: 60 },
+];
+/** The solved board: the still frame for reduced motion. */
+const SOLVED_BEAT = BEATS.length - 3;
 
 const prefersReducedMotion = (): boolean => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
+/**
+ * A real, solvable showcase puzzle (DEMO, not today's daily, so nobody studies the real board before
+ * their timer starts), playing its full solution on a loop.
+ */
 const DemoBoard = () => {
   const ref = useRef<HTMLDivElement>(null);
-  // Reduced motion: hold the docked frame, which shows the goal without anything moving.
   const [still] = useState(prefersReducedMotion);
-  const [phase, setPhase] = useState<Phase>(still ? 'docked' : 'start');
+  const [beat, setBeat] = useState(still ? SOLVED_BEAT : 0);
   const [onScreen, setOnScreen] = useState(true);
   const [tabVisible, setTabVisible] = useState(() => document.visibilityState !== 'hidden');
 
@@ -63,26 +75,41 @@ const DemoBoard = () => {
 
   useEffect(() => {
     if (still || !onScreen || !tabVisible) return;
-    const t = setTimeout(() => setPhase(PHASES[phase].next), PHASES[phase].holdMs);
+    const t = setTimeout(() => setBeat((b) => (b + 1) % BEATS.length), BEATS[beat]!.ms);
     return () => clearTimeout(t);
-  }, [phase, still, onScreen, tabVisible]);
+  }, [beat, still, onScreen, tabVisible]);
 
-  const p = PHASES[phase];
-  const cubes: BoardCube[] = [
-    { color: 'blue', x: p.x, y: 4, home: p.home, hidden: p.hidden, slideMs: p.moveMs },
-    { color: 'yellow', x: 4, y: 6, home: false },
-  ];
+  const b = BEATS[beat]!;
+  const cells = DEMO_FRAMES[b.step]!;
+  const solved = b.step === N;
+  const lastMoved = b.step > 0 ? DEMO.solution[b.step - 1]!.block : -1;
+  // The tug rides the cell it just launched until the slide ends, then hops to the next one to launch.
+  const riding = b.thrust || solved ? Math.max(0, lastMoved) : DEMO.solution[b.step]!.block;
+  const at = toPosition(cells[riding]!, DEMO.width);
+  const cubes: BoardCube[] = DEMO.blocks.map((block, i) => {
+    const p = toPosition(cells[i]!, DEMO.width);
+    const t = DEMO.targets[i]!;
+    return {
+      color: block.color,
+      x: p.x,
+      y: p.y,
+      home: p.x === t.x && p.y === t.y,
+      hidden: b.hidden,
+      slideMs: b.fade ? FADE_MS : b.thrust && i === lastMoved ? SLIDE_MS : 0,
+    };
+  });
+  const moveMs = b.jump ? 0 : b.fade ? FADE_MS : b.thrust ? SLIDE_MS : 260;
   return (
     <div ref={ref}>
       <SpaceBoard
-        width={9}
-        height={9}
-        walls={SCENE.walls}
-        targets={SCENE.targets}
+        width={DEMO.width}
+        height={DEMO.height}
+        walls={DEMO.walls}
+        targets={DEMO.targets}
         cubes={cubes}
-        selected={0}
-        robot={{ x: p.x, y: 4, riding: true, hidden: p.hidden, moveMs: p.moveMs, thrusting: phase === 'launch' }}
-        label="A tug drone launching a glowing fuel cell through an asteroid field into its port"
+        selected={solved && !b.thrust ? -1 : riding}
+        robot={{ x: at.x, y: at.y, riding: true, moveMs, thrusting: b.thrust, hidden: b.hidden }}
+        label="A tug drone docking a fuel cell and an ore deposit in an asteroid field, solving a 4-launch puzzle"
       />
     </div>
   );
