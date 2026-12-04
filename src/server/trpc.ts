@@ -24,6 +24,7 @@ import { recordAnalyticsEvent } from './core/analytics';
 import { SCORES_COMMENT_KEY } from './core/post';
 import { getDailyStats, getTotals, recordOpen, recordSolve } from './core/stats';
 import { isModeratorCached } from './dev';
+import { addFuel, getMissionStatus, getRocketPostKind, type MissionStatus } from './core/rocket';
 
 const t = initTRPC.context<Context>().create({ transformer });
 export const router = t.router;
@@ -119,11 +120,12 @@ export const appRouter = t.router({
       const now = Date.now();
       const run = username && !result ? await markRunStart(puzzle.id, username, now) : { startedAt: now, first: false };
       const startedAt = run.startedAt;
-      const [streak, legacy, revealed, isModerator] = await Promise.all([
+      const [streak, legacy, revealed, isModerator, rocket] = await Promise.all([
         username ? getUserStreak(username) : null,
         username ? getLegacyAwardForPlayer(username) : { award: null, announce: false },
         username ? redis.get(REVEALED_KEY(puzzle.id, username)) : null,
         isModeratorCached(username),
+        getMissionStatus(),
         recordOpen(puzzle.id, run.first),
       ]);
       return {
@@ -141,6 +143,7 @@ export const appRouter = t.router({
         legacyAward: legacy.award,
         announceLegacyAward: legacy.announce,
         isModerator,
+        rocket,
       } as const;
     }),
 
@@ -161,7 +164,7 @@ export const appRouter = t.router({
         const stars = calculateStars(launches, puzzle.par);
         const username = await reddit.getCurrentUsername();
         if (!username) {
-          return { launches, par: puzzle.par, stars, seconds: null, isNew: false, ranked: false, rank: null, rankedCount: null, first: null, streak: 0, revealed: false };
+          return { launches, par: puzzle.par, stars, seconds: null, isNew: false, ranked: false, rank: null, rankedCount: null, first: null, streak: 0, revealed: false, fuelAdded: false, rocket: await getMissionStatus() };
         }
 
         const previous = await getResult(puzzle.id, username);
@@ -169,6 +172,8 @@ export const appRouter = t.router({
         const seconds = (await elapsedSeconds(puzzle.id, username)) ?? UNTIMED_SECONDS;
         let ranked = previous?.ranked ?? false;
         let streak = (await getUserStreak(username)).currentStreak;
+        let fuelAdded = false;
+        let rocket: MissionStatus | null = null;
 
         const isNew = !previous && (await claimFirstResult(puzzle.id, username));
         if (isNew) {
@@ -191,6 +196,10 @@ export const appRouter = t.router({
           if (puzzle.date === utcDate()) {
             streak = (await recordDailyStreak(username)).currentStreak;
             await updateUserStreakFlair(username, streak);
+            // The same rule fuels the rocket: one first solve of today's daily per player per day.
+            const fuel = await addFuel(username);
+            fuelAdded = fuel.added;
+            rocket = fuel.status;
           }
         } else if (!previous) {
           // Another request is recording this player's first solve right now: answer as a replay.
@@ -214,6 +223,8 @@ export const appRouter = t.router({
           first: previous ? { launches: previous.launches, seconds: previous.seconds, stars: previous.stars } : null,
           streak,
           revealed,
+          fuelAdded,
+          rocket: rocket ?? (await getMissionStatus()),
         };
       }),
 
@@ -286,6 +297,16 @@ export const appRouter = t.router({
           return { success: false, reason: 'Could not post your score right now.' } as const;
         }
       }),
+  }),
+
+  rocket: t.router({
+    /** The community rocket, for the pinned status post and the launch post. */
+    status: publicProcedure.query(async () => {
+      const kind = await getRocketPostKind(context.postId);
+      const mission = kind?.kind === 'launch' ? kind.mission : undefined;
+      const [status, latestPostId] = await Promise.all([getMissionStatus(mission), getLatestDailyPostId()]);
+      return { post: kind?.kind ?? null, status, latestPostId, serverNow: Date.now() };
+    }),
   }),
 
   /** Moderator-only: how each daily is doing. */

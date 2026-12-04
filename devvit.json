@@ -9,6 +9,9 @@
       },
       "game": {
         "entry": "game.html"
+      },
+      "rocket": {
+        "entry": "rocket.html"
       }
     }
   },
@@ -34,6 +37,13 @@
         "location": "subreddit",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/stats"
+      },
+      {
+        "label": "Post the rocket status",
+        "description": "Post and pin the community rocket's fuel gauge (opens it if it already exists)",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/rocket-status"
       }
     ]
   },
@@ -53,6 +63,10 @@
       "daily-post": {
         "endpoint": "/internal/scheduler/daily-post",
         "cron": "0 0 * * *"
+      },
+      "rocket-launch": {
+        "endpoint": "/internal/scheduler/rocket-launch",
+        "cron": "0 18 * * *"
       },
       "daily-pipeline": {
         "endpoint": "/internal/scheduler/daily-pipeline",

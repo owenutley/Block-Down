@@ -5,6 +5,8 @@ import { trpc } from '../trpc';
 import { SpaceBoard } from '../components/SpaceBoard';
 import { LegacyBadge } from '../components/LegacyBadge';
 import { Icon, Streak } from '../components/Icons';
+import { Rocket } from '../components/RocketSprite';
+import { FuelPanel } from './FuelPanel';
 import { getMuted, setMuted, playWinMelody } from '../utils/audio';
 import { trackClientEvent } from '../utils/analytics';
 import { openPost } from '../utils/navigation';
@@ -62,7 +64,9 @@ export const GameApp = () => {
   if (!data) {
     return (
       <div className="center-screen">
-        <div className="loader" aria-label="Loading" />
+        <div role="status" aria-label="Loading">
+          <Rocket fill={0.5} pumping className="rocket-loader" />
+        </div>
       </div>
     );
   }
@@ -113,7 +117,7 @@ const Game = ({ data }: { data: Ready }) => {
   const [receivedAt] = useState(() => Date.now());
   const [result, setResult] = useState<Completion | null>(null);
   const [revealed, setRevealed] = useState(data.revealed);
-  const [hint, setHint] = useState(data.result ? 'You’ve solved this one. Replays are for fun and aren’t ranked.' : 'Tap a fuel cell and the tug latches on.');
+  const [hint, setHint] = useState(data.result ? 'You’ve solved this one. Replays are for fun and aren’t ranked.' : 'Tap a block and the tug latches on.');
   const [markers, setMarkers] = useState(store.get('bd_markers') !== 'off');
   const [muted, setMutedState] = useState(getMuted());
   const [modal, setModal] = useState<'howto' | 'leaderboard' | 'reveal' | 'stats' | null>(store.get('bd_seen_howto') ? null : 'howto');
@@ -227,7 +231,7 @@ const Game = ({ data }: { data: Ready }) => {
     setHideWin(false);
     trackClientEvent('game_reset_used');
     play.restart();
-    setHint('Tap a fuel cell and the tug latches on.');
+    setHint('Tap a block and the tug latches on.');
   };
   const undo = () => {
     trackClientEvent('game_undo_used');
@@ -238,6 +242,16 @@ const Game = ({ data }: { data: Ready }) => {
   const alreadySolved = Boolean(data.result);
   const ranked = result?.ranked ?? data.result?.ranked ?? false;
   const canShare = Boolean(result) && (ranked || revealed) && sharing !== 'done';
+  // The rocket takes one first solve of today's daily per player per day (the server decides; this
+  // only picks what to show while it answers).
+  const willFuel = data.isToday && !alreadySolved && !result && Boolean(data.username) && !data.rocket.full;
+  const fuelNote = !data.username
+    ? 'Log in to Reddit to fuel the rocket.'
+    : !data.isToday
+      ? 'Only today’s daily fuels the rocket.'
+      : (result?.rocket ?? data.rocket).full
+        ? `Tank full. Mission ${data.rocket.mission} is ready for launch.`
+        : 'You’ve fuelled the rocket today.';
 
   return (
     <div className="game">
@@ -303,7 +317,7 @@ const Game = ({ data }: { data: Ready }) => {
               <div className="overlay lost">
                 <div>
                   <h2>Lost in space</h2>
-                  <p>That cell had nothing to stop it.</p>
+                  <p>That block had nothing to stop it.</p>
                   <div className="row">
                     <button className="btn primary" onClick={restart} autoFocus>
                       Restart
@@ -352,7 +366,7 @@ const Game = ({ data }: { data: Ready }) => {
                   <Streak days={data.streak} suffix="-day streak" /> ·{' '}
                 </>
               )}
-              Keys: arrows launch, Space switches cell, U undo, R restart.
+              Keys: arrows launch, Space switches block, U undo, R restart.
             </p>
           </div>
         </div>
@@ -373,6 +387,7 @@ const Game = ({ data }: { data: Ready }) => {
               {result?.isNew && result.seconds ? ` · ${formatTime(result.seconds)}` : ''}
             </p>
             <p>{result?.revealed ? 'Solved with the solution shown, so it earns 1 star.' : parLine(play.launches, puzzle.par)}</p>
+            <FuelPanel start={data.rocket} end={result?.rocket ?? null} pending={willFuel && !result} added={result?.fuelAdded ?? false} note={fuelNote} />
             {result?.rank && (
               <p>
                 Rank <b>#{result.rank}</b>

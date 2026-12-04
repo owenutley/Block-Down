@@ -3,6 +3,7 @@ import type { UiResponse } from '@devvit/web/shared';
 import { createDailyPost } from '../core/post';
 import { isModerator } from '../dev';
 import { getDailyStats, getTotals } from '../core/stats';
+import { ensureStatusPost } from '../core/rocket';
 
 export const menu = new Hono();
 
@@ -21,6 +22,24 @@ menu.post('/post-create', async (c) => {
   } catch (error) {
     console.error(`Error creating daily post: ${error}`);
     return c.json<UiResponse>({ showToast: 'Failed to create daily post' }, 400);
+  }
+});
+
+/** Moderator menu: post and pin the rocket status post, or open it if it exists. */
+menu.post('/rocket-status', async (c) => {
+  try {
+    if (!(await isModerator())) {
+      return c.json<UiResponse>({ showToast: 'You must be a subreddit moderator to perform this action.' }, 403);
+    }
+    const result = await ensureStatusPost();
+    if (!result.postId) return c.json<UiResponse>({ showToast: 'The rocket post is being created. Try again in a moment.' }, 200);
+    return c.json<UiResponse>(
+      { showToast: result.created ? undefined : 'The rocket post already exists. Opening it.', navigateTo: `https://reddit.com/comments/${result.postId}` },
+      200
+    );
+  } catch (error) {
+    console.error(`Error creating rocket status post: ${error}`);
+    return c.json<UiResponse>({ showToast: 'Failed to create the rocket post' }, 400);
   }
 });
 

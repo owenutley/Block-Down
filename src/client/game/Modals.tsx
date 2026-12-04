@@ -45,24 +45,25 @@ export const HowToModal = ({ onClose }: { onClose: () => void }) => (
     <div className="step">
       {demo([{ color: 'blue', x: 0, y: 1, home: false }], [], [{ x: 4, y: 1 }], false)}
       <p>
-        <b>Tap a fuel cell.</b> The tug drone latches on.
+        <b>Tap a block.</b> The tug drone latches on.
       </p>
     </div>
     <div className="step">
       {demo([{ color: 'blue', x: 0, y: 1, home: false }], [{ x: 3, y: 1, dir: 'Right', kind: 'land', color: 'blue' }], [{ x: 4, y: 1 }], true)}
       <p>
-        <b>Launch it.</b> Swipe, use the arrow keys, or tap a marker. Nothing slows it down in space, so it drifts until an asteroid or another cell stops it.
+        <b>Launch it.</b> Swipe, use the arrow keys, or tap a marker. Nothing slows it down in space, so it drifts until an asteroid or another block stops it.
       </p>
     </div>
     <div className="step">
       {demo([{ color: 'blue', x: 1, y: 1, home: false }], [{ x: 1, y: 0, dir: 'Up', kind: 'off', color: 'blue' }], [{ x: 4, y: 1 }, { x: 1, y: 2 }], true)}
       <p>
-        <b>Space has no walls.</b> Launch toward nothing and the cell is lost. Red ✕ markers warn you.
+        <b>Space has no walls.</b> Launch toward nothing and the block is lost. Red ✕ markers warn you.
       </p>
     </div>
     <p className="muted" style={{ margin: 0 }}>
-      Dock every cell in its matching port: cyan cells carry fuel, amber cells carry salvage. Par is the fewest launches possible.
-      Every daily needs at least one cell parked so another can stop against it. Your first solve goes on the leaderboard, timed from when you first open the puzzle.
+      Dock every block in its matching port: cyan blocks are fuel cells, amber blocks are unrefined ore deposits. Par is the fewest
+      launches possible. Every daily needs at least one block parked so another can stop against it. Your first solve goes on the
+      leaderboard, timed from when you first open the puzzle, and delivers a fuel cell to the community rocket.
     </p>
     <button className="btn primary" onClick={onClose}>
       Got it

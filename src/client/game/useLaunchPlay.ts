@@ -104,12 +104,12 @@ export const useLaunchPlay = (
         queued.current = dir; // queue one input during a slide instead of dropping it
         return null;
       }
-      if (s < 0) return 'Tap a fuel cell first.';
+      if (s < 0) return 'Tap a block first.';
       const move: LaunchMove = { block: s, dir };
       const r = launch(board, c, move);
       if (r.kind === 'stuck') {
         playThudSound();
-        return "Something's right there: that cell can't move that way.";
+        return "Something's right there: that block can't move that way.";
       }
       handlersRef.current.onLaunch?.();
       playBlockPushSound();
@@ -181,7 +181,7 @@ export const useLaunchPlay = (
       const cell = y * board.width + x;
       const i = c.indexOf(cell);
       if (i >= 0) return select(i);
-      if (s < 0) return 'Tap a fuel cell and the tug latches on.';
+      if (s < 0) return 'Tap a block and the tug latches on.';
       for (let d = 0; d < 4; d++) {
         if (slideStop(board, c, s, d) === cell) return launchDir(DIRS[d]!);
       }

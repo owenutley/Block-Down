@@ -110,7 +110,7 @@ export const Splash = () => {
             <span className="chip">par {ok.par}</span>
           </>
         ) : (
-          <span className="chip">Dock fuel cells in deep space</span>
+          <span className="chip">Dock blocks in deep space</span>
         )}
       </div>
       <div className="board-wrap">
@@ -120,7 +120,7 @@ export const Splash = () => {
         <p className="line">
           {ok.result
             ? `You: ${ok.result.launches} launches ${ok.result.revealed ? '(with help)' : starText(ok.result.stars)}`
-            : `${ok.cubes} fuel cells · ${ok.solves} solved so far`}
+            : `${ok.cubes} blocks · ${ok.solves} solved so far`}
           {ok.streak > 0 && (
             <>
               {' · '}
