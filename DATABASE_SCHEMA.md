@@ -29,6 +29,7 @@ Data from the old push-rules game (see "Legacy keys") is left in place and only 
 | `run_start:{puzzleId}:{user}` | string (ms) | When the player first opened the puzzle in the game view. Solve time is measured from here. 14-day TTL. |
 | `result_v2:{puzzleId}:{user}` | string (JSON) | The player's first finished run: `launches`, `seconds`, `stars`, `revealed`, `ranked`. 30-day TTL. |
 | `solution_revealed_v2:{puzzleId}:{user}` | string | Set when a player reveals the solution before solving. 30-day TTL. |
+| `result_claim_v2:{puzzleId}:{user}` | string (int) | First-solve claim. The request whose `incrBy` returns 1 records the first solve, so a double-submit counts once. Released if saving fails. 30-day TTL. |
 
 ## Daily stats (no goal yet)
 
@@ -55,6 +56,37 @@ Moderators see these in the 📊 panel inside any daily post, or as a one-line s
 | `user_subscribed:{user}` | string | `'true'` once they join from the game. |
 
 Player keys get a 30-day TTL, refreshed on activity.
+
+## Community rocket
+
+`{m}` is the mission number. A player's first solve of today's daily adds one fuel cell (see `src/server/core/rocket.ts`).
+
+| Key | Type | Value |
+|---|---|---|
+| `rocket:mission` | string (int) | Current mission. Missing means 1. Set by hand to start the next mission. |
+| `rocket:goal:{m}` | string (int) | Fuel cells the mission needs. Missing means `FIRST_MISSION_GOAL`. |
+| `rocket:fuel:{m}` | string (int) | Fuel cells delivered. Raised with `incrBy`; an add that would pass the goal is taken back, so it never overfills. |
+| `rocket:crew:{m}` | sorted set | Member = username, score = fuel cells they delivered. |
+| `rocket:started:{m}` | string | Date (UTC) of the first fuel cell. |
+| `rocket:full_at:{m}` | string (ms) | When the last fuel cell arrived. The launch is at the first `LAUNCH_HOUR_UTC` after it. |
+| `rocket:destination:{m}` / `rocket:planet_look:{m}` | string | The vote winner's destination and planet look (`green`/`red`), written at launch. |
+| `rocket:launch_post:{m}` | string | Post id of the launch post. Its presence means the mission has launched. |
+| `rocket:launch_lock:{m}` | string (int) | Once-only launch lock (`incrBy` returns 1). Cleared if the launch post fails, so the hourly job can retry. |
+| `rocket:status_post` / `rocket:status_lock` | string | The pinned mission post's id, and its once-only creation lock. |
+| `rocket_post:{postId}` | string | What a rocket post is: `status` or `launch:{m}`. |
+
+Deleting a mission or launch post clears its keys (`forgetRocketPost`), so it can be posted again.
+
+## Area gold and the destination vote
+
+`{area}` is the area gold belongs to: the mission's number until it launches, then the next one. Each ore deposit in a player's first solve of today's daily refines into 1 gold (see `src/server/core/missionVote.ts`). Gold from older areas stays in Redis but is no longer used.
+
+| Key | Type | Value |
+|---|---|---|
+| `gold:{area}:earned` | sorted set | Member = lowercase username, score = gold refined in the area. |
+| `gold:{area}:spent` | sorted set | Member = lowercase username, score = gold spent on the vote. Raised first and checked against `earned`, so concurrent spends can't overdraw. |
+| `vote:{m}:totals` | sorted set | Member = option id, score = gold spent on it. Highest wins at launch; ties go to the option listed first. |
+| `vote:{m}:by:{user}` | hash | Option id → gold this player spent on it. |
 
 ## Legacy awards (Light Whisps retirement)
 
