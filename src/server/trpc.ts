@@ -36,6 +36,18 @@ type PlayerResult = { launches: number; seconds: number; stars: 1 | 2 | 3; revea
 const RESULT_KEY = (puzzleId: string, user: string) => `result_v2:${puzzleId}:${user.toLowerCase()}`;
 const REVEALED_KEY = (puzzleId: string, user: string) => `solution_revealed_v2:${puzzleId}:${user.toLowerCase()}`;
 const RESULT_TTL_SECONDS = 60 * 60 * 24 * 30;
+const RESULT_CLAIM_KEY = (puzzleId: string, user: string) => `result_claim_v2:${puzzleId}:${user.toLowerCase()}`;
+
+/**
+ * Claim the right to record a player's first result. incrBy is atomic, so when the same solve
+ * arrives twice at once (a double tap, a network retry) exactly one request records it.
+ */
+const claimFirstResult = async (puzzleId: string, user: string): Promise<boolean> => {
+  const key = RESULT_CLAIM_KEY(puzzleId, user);
+  const n = await redis.incrBy(key, 1);
+  await redis.expire(key, RESULT_TTL_SECONDS);
+  return n === 1;
+};
 
 const getResult = async (puzzleId: string, user: string | undefined): Promise<PlayerResult | null> => {
   if (!user) return null;
@@ -158,12 +170,21 @@ export const appRouter = t.router({
         let ranked = previous?.ranked ?? false;
         let streak = (await getUserStreak(username)).currentStreak;
 
-        if (!previous) {
+        const isNew = !previous && (await claimFirstResult(puzzle.id, username));
+        if (isNew) {
+          try {
+            // recordRankedSolve keeps an existing entry, so a retry after a failure here can't re-rank.
+            if (!revealed) await recordRankedSolve(puzzle.id, username, launches, seconds);
+            ranked = !revealed;
+            const result: PlayerResult = { launches, seconds, stars: revealed ? 1 : stars, revealed, ranked };
+            await redis.set(RESULT_KEY(puzzle.id, username), JSON.stringify(result));
+            await redis.expire(RESULT_KEY(puzzle.id, username), RESULT_TTL_SECONDS);
+          } catch (err) {
+            // Nothing is saved for this player yet: release the claim so their next submit can record it.
+            await redis.del(RESULT_CLAIM_KEY(puzzle.id, username));
+            throw err;
+          }
           await countSolve(puzzle.id);
-          ranked = !revealed && (await recordRankedSolve(puzzle.id, username, launches, seconds));
-          const result: PlayerResult = { launches, seconds, stars: revealed ? 1 : stars, revealed, ranked };
-          await redis.set(RESULT_KEY(puzzle.id, username), JSON.stringify(result));
-          await redis.expire(RESULT_KEY(puzzle.id, username), RESULT_TTL_SECONDS);
           await recordDistinctStats(username, { targetBlocksCompleted: puzzle.targets.length, blockPushes: launches });
           await recordSolve(puzzle.id, { launches, par: puzzle.par, seconds, ranked, revealed });
           // Streaks count today's daily only, so replaying old puzzles can't keep a streak alive.
@@ -171,6 +192,9 @@ export const appRouter = t.router({
             streak = (await recordDailyStreak(username)).currentStreak;
             await updateUserStreakFlair(username, streak);
           }
+        } else if (!previous) {
+          // Another request is recording this player's first solve right now: answer as a replay.
+          ranked = !revealed;
         }
         if (!revealed) await recordPuzzleStars(username, puzzle.id, stars);
         await refreshUserTTL(username);
@@ -180,7 +204,7 @@ export const appRouter = t.router({
           par: puzzle.par,
           stars: revealed ? 1 : stars,
           seconds: previous ? previous.seconds : seconds,
-          isNew: !previous,
+          isNew,
           ranked,
           rank: entry?.rank ?? null,
           streak,

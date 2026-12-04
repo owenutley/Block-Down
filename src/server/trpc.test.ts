@@ -1,9 +1,9 @@
 import { expect, vi } from 'vitest';
 import { test } from './test';
-import { reddit } from '@devvit/web/server';
+import { reddit, redis } from '@devvit/web/server';
 import { appRouter } from './trpc';
 import { savePuzzle } from './core/puzzle';
-import { getPlayerEntry, markRunStart } from './core/leaderboard';
+import { getPlayerEntry, getRankedCount, getSolveCount, markRunStart } from './core/leaderboard';
 import { getBankPuzzle } from './core/puzzleBank';
 import { utcDate } from '../shared/dailyDifficulty';
 import type { Puzzle } from '../shared/types';
@@ -55,4 +55,40 @@ test('anonymous players can solve but are not ranked', async () => {
   as(undefined);
   const r = await caller().puzzle.complete({ puzzleId: p.id, moves: p.solution });
   expect(r).toMatchObject({ ranked: false, isNew: false, stars: 3 });
+});
+
+test('the same solve submitted twice at once is recorded once', async () => {
+  const p = makePuzzle('daily-test-e');
+  await savePuzzle(p);
+  as('erin');
+  vi.spyOn(reddit, 'setUserFlair').mockResolvedValue(undefined);
+  await markRunStart(p.id, 'erin', Date.now() - 30_000);
+
+  const results = await Promise.all([1, 2, 3].map(() => caller().puzzle.complete({ puzzleId: p.id, moves: p.solution })));
+
+  expect(results.filter((r) => r.isNew)).toHaveLength(1);
+  expect(await getSolveCount(p.id)).toBe(1);
+  expect(await getRankedCount(p.id)).toBe(1);
+  expect(results.every((r) => r.ranked)).toBe(true);
+});
+
+test('a first solve that fails to save can be submitted again', async () => {
+  const p = makePuzzle('daily-test-f');
+  await savePuzzle(p);
+  as('finn');
+  vi.spyOn(reddit, 'setUserFlair').mockResolvedValue(undefined);
+  await markRunStart(p.id, 'finn', Date.now() - 20_000);
+  const realSet = redis.set.bind(redis);
+  const setSpy = vi.spyOn(redis, 'set').mockImplementation(async (key, value, opts) => {
+    if (key.startsWith('result_v2:')) throw new Error('redis down');
+    return realSet(key, value, opts);
+  });
+
+  await expect(caller().puzzle.complete({ puzzleId: p.id, moves: p.solution })).rejects.toThrow('redis down');
+  setSpy.mockRestore();
+  const retry = await caller().puzzle.complete({ puzzleId: p.id, moves: p.solution });
+
+  expect(retry).toMatchObject({ isNew: true, ranked: true, rank: 1 });
+  expect(await getRankedCount(p.id)).toBe(1);
+  expect(await getSolveCount(p.id)).toBe(1);
 });
