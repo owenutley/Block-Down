@@ -6,7 +6,7 @@ import type { Context } from './context';
 import { ANALYTICS_EVENTS, type LaunchMove } from '../shared/types';
 import { calculateStars, replayLaunches } from '../shared/launchRules';
 import { getDailyLevel, utcDate } from '../shared/dailyDifficulty';
-import { getLatestDailyPostId, getPuzzle, getPuzzleForPost, toPublicPuzzle, KEYS } from './core/puzzle';
+import { ensureDailyPuzzle, getLatestDailyPostId, getPuzzle, getPuzzleForPost, toPublicPuzzle, KEYS } from './core/puzzle';
 import {
   UNTIMED_SECONDS,
   countSolve,
@@ -25,6 +25,7 @@ import { SCORES_COMMENT_KEY } from './core/post';
 import { getDailyStats, getTotals, recordOpen, recordSolve } from './core/stats';
 import { isModeratorCached } from './dev';
 import { addFuel, getMissionStatus, getRocketPostKind, type MissionStatus } from './core/rocket';
+import { earnGold, getGold, getVoteView, goldArea, oreDeposits, spendGold, type GoldBalance } from './core/missionVote';
 
 const t = initTRPC.context<Context>().create({ transformer });
 export const router = t.router;
@@ -111,7 +112,16 @@ export const appRouter = t.router({
   puzzle: t.router({
     /** Game view: the puzzle (without its solution). The first open starts the player's clock. */
     open: publicProcedure.mutation(async () => {
-      const [username, lookup] = await Promise.all([reddit.getCurrentUsername(), getPuzzleForPost(context.postId)]);
+      const [username, postLookup] = await Promise.all([reddit.getCurrentUsername(), getPuzzleForPost(context.postId)]);
+      let lookup = postLookup;
+      if (lookup.kind === 'retired' || (lookup.kind === 'none' && (await getRocketPostKind(context.postId)))) {
+        const latestId = await getLatestDailyPostId();
+        const latestLookup = latestId ? await getPuzzleForPost(latestId) : null;
+        lookup =
+          latestLookup?.kind === 'puzzle'
+            ? latestLookup
+            : { kind: 'puzzle', puzzle: await ensureDailyPuzzle(utcDate()), number: 0 };
+      }
       if (lookup.kind !== 'puzzle') {
         return { status: lookup.kind, latestPostId: await getLatestDailyPostId() } as const;
       }
@@ -128,6 +138,7 @@ export const appRouter = t.router({
         getMissionStatus(),
         recordOpen(puzzle.id, run.first),
       ]);
+      const gold = await getGold(goldArea(rocket), username);
       return {
         status: 'ok',
         username: username ?? null,
@@ -144,6 +155,7 @@ export const appRouter = t.router({
         announceLegacyAward: legacy.announce,
         isModerator,
         rocket,
+        gold,
       } as const;
     }),
 
@@ -164,7 +176,8 @@ export const appRouter = t.router({
         const stars = calculateStars(launches, puzzle.par);
         const username = await reddit.getCurrentUsername();
         if (!username) {
-          return { launches, par: puzzle.par, stars, seconds: null, isNew: false, ranked: false, rank: null, rankedCount: null, first: null, streak: 0, revealed: false, fuelAdded: false, rocket: await getMissionStatus() };
+          const rocketStatus = await getMissionStatus();
+          return { launches, par: puzzle.par, stars, seconds: null, isNew: false, ranked: false, rank: null, rankedCount: null, first: null, streak: 0, revealed: false, fuelAdded: false, rocket: rocketStatus, goldAdded: 0, gold: await getGold(goldArea(rocketStatus), undefined) };
         }
 
         const previous = await getResult(puzzle.id, username);
@@ -174,6 +187,8 @@ export const appRouter = t.router({
         let streak = (await getUserStreak(username)).currentStreak;
         let fuelAdded = false;
         let rocket: MissionStatus | null = null;
+        let goldAdded = 0;
+        let gold: GoldBalance | null = null;
 
         const isNew = !previous && (await claimFirstResult(puzzle.id, username));
         if (isNew) {
@@ -200,6 +215,10 @@ export const appRouter = t.router({
             const fuel = await addFuel(username);
             fuelAdded = fuel.added;
             rocket = fuel.status;
+            // Its ore deposits are refined into area gold for the player.
+            const refined = await earnGold(goldArea(fuel.status), username, oreDeposits(puzzle));
+            goldAdded = refined.added;
+            gold = refined.gold;
           }
         } else if (!previous) {
           // Another request is recording this player's first solve right now: answer as a replay.
@@ -210,6 +229,7 @@ export const appRouter = t.router({
         const [entry, rankedCount] = ranked
           ? await Promise.all([getPlayerEntry(puzzle.id, username), getRankedCount(puzzle.id)])
           : [null, null];
+        const finalRocket = rocket ?? (await getMissionStatus());
         return {
           launches,
           par: puzzle.par,
@@ -224,7 +244,9 @@ export const appRouter = t.router({
           streak,
           revealed,
           fuelAdded,
-          rocket: rocket ?? (await getMissionStatus()),
+          rocket: finalRocket,
+          goldAdded,
+          gold: gold ?? (await getGold(goldArea(finalRocket), username)),
         };
       }),
 
@@ -302,11 +324,29 @@ export const appRouter = t.router({
   rocket: t.router({
     /** The community rocket, for the pinned status post and the launch post. */
     status: publicProcedure.query(async () => {
-      const kind = await getRocketPostKind(context.postId);
+      const [username, kind] = await Promise.all([reddit.getCurrentUsername(), getRocketPostKind(context.postId)]);
       const mission = kind?.kind === 'launch' ? kind.mission : undefined;
       const [status, latestPostId] = await Promise.all([getMissionStatus(mission), getLatestDailyPostId()]);
-      return { post: kind?.kind ?? null, status, latestPostId, serverNow: Date.now() };
+      const vote = await getVoteView(status, username);
+      return { post: kind?.kind ?? null, status, latestPostId, vote, serverNow: Date.now() };
     }),
+
+    /** Spend area gold on a destination for the current mission. */
+    vote: publicProcedure
+      .input(z.object({ optionId: z.string(), amount: z.number().int().min(1) }))
+      .mutation(async ({ input }) => {
+        const username = await reddit.getCurrentUsername();
+        const status = await getMissionStatus();
+        if (!username) {
+          return { ok: false as const, reason: 'Log in to Reddit to vote.', vote: await getVoteView(status, undefined) };
+        }
+        const res = await spendGold(status, username, input.optionId, input.amount);
+        return {
+          ok: res.ok,
+          reason: res.ok ? undefined : res.reason,
+          vote: await getVoteView(status, username),
+        };
+      }),
   }),
 
   /** Moderator-only: how each daily is doing. */

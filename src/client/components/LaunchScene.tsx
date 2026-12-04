@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Rocket } from './RocketSprite';
 import { Asteroid } from './AsteroidSprite';
+import type { PlanetLook } from '../../server/core/missionVote';
 
 /**
  * The launch post's animation, played once: ignition on the asteroid, liftoff, cruise through the stars,
@@ -19,7 +20,7 @@ const caption = (phase: Phase, destination: string): string =>
 
 const prefersReducedMotion = (): boolean => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
-export const LaunchScene = ({ destination }: { destination: string }) => {
+export const LaunchScene = ({ destination, look = 'ore' }: { destination: string; look?: PlanetLook }) => {
   const ref = useRef<HTMLDivElement>(null);
   // Reduced motion: show the arrival, which is the point, without the flight.
   const [phase, setPhase] = useState<Phase>(() => (prefersReducedMotion() ? 'landed' : 'pad'));
@@ -53,7 +54,7 @@ export const LaunchScene = ({ destination }: { destination: string }) => {
     <div className="launch">
       <div ref={ref} className={`launch-scene is-${phase}`} role="img" aria-label={`The community rocket launches and lands at ${destination}`}>
         <div className="ls-stars" />
-        <div className="ls-planet" />
+        <div className={`ls-planet is-${look}`} />
         <div className="ls-ground">
           <Asteroid />
         </div>

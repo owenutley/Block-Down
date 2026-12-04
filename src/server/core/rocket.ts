@@ -1,5 +1,6 @@
 import { reddit, redis } from '@devvit/web/server';
 import { utcDate } from '../../shared/dailyDifficulty';
+import { pickDestination, type PlanetLook } from './missionVote';
 
 /**
  * The community rocket. Every player's first solve of today's daily delivers one fuel cell to the
@@ -9,7 +10,7 @@ import { utcDate } from '../../shared/dailyDifficulty';
  */
 
 /** Fuel cells the first mission needs. Later missions are set by hand (ROCKET_KEYS.GOAL). */
-export const FIRST_MISSION_GOAL = 200;
+export const FIRST_MISSION_GOAL = 500;
 
 /**
  * Launch hour (UTC). A full tank launches at the first of these hours after it fills. Keep the
@@ -25,6 +26,7 @@ export const ROCKET_KEYS = {
   MISSION: 'rocket:mission',
   GOAL: (m: number) => `rocket:goal:${m}`,
   DESTINATION: (m: number) => `rocket:destination:${m}`,
+  PLANET_LOOK: (m: number) => `rocket:planet_look:${m}`,
   FUEL: (m: number) => `rocket:fuel:${m}`,
   /** Sorted set: username -> fuel cells delivered this mission. */
   CREW: (m: number) => `rocket:crew:${m}`,
@@ -45,6 +47,7 @@ export type MissionStatus = {
   fuel: number;
   crew: number;
   destination: string;
+  planetLook: PlanetLook;
   /** The tank is full: no more fuel until the next mission. */
   full: boolean;
   /** When the full rocket launches (ms), or null while it's still fuelling. */
@@ -77,22 +80,25 @@ export const getMissionGoal = async (mission: number): Promise<number> =>
 
 export const getMissionStatus = async (mission?: number): Promise<MissionStatus> => {
   const m = mission ?? (await getCurrentMission());
-  const [goal, fuel, crew, destination, fullAt, launchPostId] = await Promise.all([
+  const [goal, fuel, crew, destination, rawLook, fullAt, launchPostId] = await Promise.all([
     getMissionGoal(m),
     readInt(ROCKET_KEYS.FUEL(m)),
     redis.zCard(ROCKET_KEYS.CREW(m)),
     redis.get(ROCKET_KEYS.DESTINATION(m)),
+    redis.get(ROCKET_KEYS.PLANET_LOOK(m)),
     readInt(ROCKET_KEYS.FULL_AT(m)),
     redis.get(ROCKET_KEYS.LAUNCH_POST(m)),
   ]);
   const f = Math.min(fuel ?? 0, goal);
   const full = f >= goal;
+  const planetLook: PlanetLook = rawLook === 'green' || rawLook === 'red' ? rawLook : 'ore';
   return {
     mission: m,
     goal,
     fuel: f,
     crew,
     destination: destination || DESTINATIONS[m] || FALLBACK_DESTINATION,
+    planetLook,
     full,
     // A full tank without a recorded time (shouldn't happen) launches at the next launch hour.
     launchAt: full ? nextLaunchTime(fullAt ?? Date.now()) : null,
@@ -137,6 +143,13 @@ export const launchIfDue = async (now = Date.now()): Promise<string | null> => {
   if (!status.full || status.launchAt === null || now < status.launchAt) return null;
   if ((await redis.incrBy(ROCKET_KEYS.LAUNCH_LOCK(m), 1)) !== 1) return null;
   try {
+    const winner = await pickDestination(m);
+    if (winner) {
+      await Promise.all([
+        redis.set(ROCKET_KEYS.DESTINATION(m), winner.destination),
+        redis.set(ROCKET_KEYS.PLANET_LOOK(m), winner.look),
+      ]);
+    }
     const post = await reddit.submitCustomPost({ entry: 'rocket', title: `Mission ${m}: Liftoff! The community's rocket is on its way` });
     await Promise.all([redis.set(ROCKET_KEYS.POST_KIND(post.id), `launch:${m}`), redis.set(ROCKET_KEYS.LAUNCH_POST(m), post.id)]);
     try {

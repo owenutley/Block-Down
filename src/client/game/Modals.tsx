@@ -60,12 +60,6 @@ export const HowToModal = ({ onClose }: { onClose: () => void }) => (
         <b>Space has no walls.</b> Launch toward nothing and the block is lost. Red ✕ markers warn you.
       </p>
     </div>
-    <p className="muted" style={{ margin: 0 }}>
-      Dock every block in its matching port: cyan blocks are fuel cells, amber blocks are unrefined ore deposits. Ports only catch
-      their own color; other blocks slide right over them, and a docked block can be launched back out. Par is the fewest launches
-      possible. Every daily needs at least one block parked so another can stop against it. Your first solve goes on the
-      leaderboard, timed from when you first open the puzzle, and delivers a fuel cell to the community rocket.
-    </p>
     <button className="btn primary" onClick={onClose}>
       Got it
     </button>

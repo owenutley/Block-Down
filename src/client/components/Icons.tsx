@@ -103,6 +103,20 @@ const ART = {
     '...######...',
     '....####....',
   ],
+  gold: [
+    '............',
+    '............',
+    '............',
+    '...######...',
+    '..########..',
+    '..########..',
+    '.##########.',
+    '.##########.',
+    '############',
+    '############',
+    '............',
+    '............',
+  ],
 } satisfies Record<string, string[]>;
 
 export type IconName = keyof typeof ART;
@@ -134,6 +148,7 @@ const RUNS: Record<IconName, Run[]> = {
   soundOff: toRuns(ART.soundOff),
   close: toRuns(ART.close),
   flame: toRuns(ART.flame),
+  gold: toRuns(ART.gold),
 };
 
 export const Icon = memo(({ name, className }: { name: IconName; className?: string | undefined }) => (
@@ -144,6 +159,15 @@ export const Icon = memo(({ name, className }: { name: IconName; className?: str
   </svg>
 ));
 Icon.displayName = 'Icon';
+
+/** A gold amount with the gold bar icon, for inline use in text. */
+export const Gold = ({ amount, prefix = '' }: { amount: number; prefix?: string }) => (
+  <span className="gold">
+    <Icon name="gold" />
+    {prefix}
+    {amount.toLocaleString()} gold
+  </span>
+);
 
 /** A streak count with the flame icon, for inline use in text. */
 export const Streak = ({ days, suffix = '' }: { days: number; suffix?: string }) => (

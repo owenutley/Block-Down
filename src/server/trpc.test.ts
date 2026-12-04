@@ -93,7 +93,7 @@ test('a first solve that fails to save can be submitted again', async () => {
   expect(await getSolveCount(p.id)).toBe(1);
 });
 
-test('the first solve of the current daily fuels the rocket; replays and old dailies do not', async () => {
+test('the first solve of the current daily fuels the rocket and refines gold; replays and old dailies do not', async () => {
   vi.spyOn(reddit, 'setUserFlair').mockResolvedValue(undefined);
   const today = makePuzzle('daily-test-g');
   const old = { ...makePuzzle('daily-test-h'), date: '2020-01-01' };
@@ -105,7 +105,9 @@ test('the first solve of the current daily fuels the rocket; replays and old dai
   const replay = await caller().puzzle.complete({ puzzleId: today.id, moves: today.solution });
   const oldSolve = await caller().puzzle.complete({ puzzleId: old.id, moves: old.solution });
 
-  expect(first).toMatchObject({ fuelAdded: true, rocket: { fuel: 1, crew: 1 } });
-  expect(replay).toMatchObject({ fuelAdded: false, rocket: { fuel: 1 } });
-  expect(oldSolve).toMatchObject({ fuelAdded: false, rocket: { fuel: 1 } });
+  const ore = today.blocks.filter((b) => b.color === 'yellow').length;
+  expect(ore).toBeGreaterThan(0);
+  expect(first).toMatchObject({ fuelAdded: true, rocket: { fuel: 1, crew: 1 }, goldAdded: ore, gold: { area: 1, balance: ore } });
+  expect(replay).toMatchObject({ fuelAdded: false, rocket: { fuel: 1 }, goldAdded: 0, gold: { area: 1, balance: ore } });
+  expect(oldSolve).toMatchObject({ fuelAdded: false, rocket: { fuel: 1 }, goldAdded: 0, gold: { area: 1, balance: ore } });
 });

@@ -158,7 +158,12 @@ export const Splash = () => {
       )}
       {summary?.status === 'retired' && <p className="line">This puzzle used the old rules and is retired.</p>}
       {summary && summary.status !== 'ok' && latest ? (
-        <button className="btn primary cta" onClick={() => openPost(latest)}>
+        <button
+          className="btn primary cta"
+          onClick={(e) => {
+            if (!openGame(e)) openPost(latest);
+          }}
+        >
           Play today’s daily
         </button>
       ) : (

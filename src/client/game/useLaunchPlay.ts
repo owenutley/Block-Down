@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { LaunchDir, LaunchMove, Position, PublicPuzzle } from '../../shared/types';
 import { DIRS, DX, DY, boardFromPuzzle, cellsFromPuzzle, isSolved, launch, slideStop, toPosition } from '../../shared/launchRules';
 import type { BoardCube, BoardGhost } from '../components/SpaceBoard';
-import { playBlockPushSound, playMatchSound, playSlideSound, playThudSound, playUndoSound, playUnmatchSound } from '../utils/audio';
+import { playDock, playImpact, playLatch, playLost, playRewind, playStuck, playThrust, playUndock } from '../utils/audio';
 
 const DRIFT_MS = 1000;
 const slideMsFor = (dist: number) => Math.min(520, 90 + 60 * dist);
@@ -85,6 +85,7 @@ export const useLaunchPlay = (
     if (busy.current || state.current.status !== 'playing' || i < 0 || i >= state.current.cells.length) return null;
     setRobotMs(220);
     setSelected(i);
+    playLatch();
     return 'Swipe, use an arrow key, or tap a marker to launch.';
   }, []);
 
@@ -108,11 +109,12 @@ export const useLaunchPlay = (
       const move: LaunchMove = { block: s, dir };
       const r = launch(board, c, move);
       if (r.kind === 'stuck') {
-        playThudSound();
+        playStuck();
         return "Something's right there: that block can't move that way.";
       }
       handlersRef.current.onLaunch?.();
-      playBlockPushSound();
+      // Launching a docked block back out releases the port's clamps first.
+      if (c[s] === board.targets[s]) playUndock();
       if (r.kind === 'flewOff') {
         const from = toPosition(c[s]!, board.width);
         const d = DIRS.indexOf(dir);
@@ -122,8 +124,8 @@ export const useLaunchPlay = (
         setRobotMs(DRIFT_MS);
         setDrift({ cube: s, to: { x: from.x + DX[d]! * (board.width + 4), y: from.y + DY[d]! * (board.height + 4) } });
         setMoves([...m, move]);
-        playSlideSound(board.width);
-        later(DRIFT_MS * 0.4, playUnmatchSound);
+        playThrust(DRIFT_MS * 0.5);
+        later(DRIFT_MS * 0.4, playLost);
         later(DRIFT_MS, () => {
           busy.current = false;
           setStatus('lost');
@@ -142,11 +144,13 @@ export const useLaunchPlay = (
       setHistory((h) => [...h, c]);
       setCells(r.cells);
       setMoves(nextMoves);
-      playSlideSound(dist);
+      playThrust(ms);
       later(ms, () => {
         busy.current = false;
         setSlideMs(0);
-        if (r.to === board.targets[s]) playMatchSound(r.cells.filter((cell, i) => cell === board.targets[i]).length - 1);
+        // Caught by its own port: the docking clamps. Otherwise it hit an asteroid or a block.
+        if (r.to === board.targets[s]) playDock(r.cells.filter((cell, i) => cell === board.targets[i]).length - 1);
+        else playImpact();
         if (isSolved(board, r.cells)) {
           setStatus('solved');
           handlersRef.current.onSolved?.(nextMoves);
@@ -171,7 +175,7 @@ export const useLaunchPlay = (
     setHistory(h.slice(0, -1));
     setMoves(m.slice(0, -1));
     setSlideMs(0);
-    playUndoSound();
+    playRewind();
   }, []);
 
   /** Tap on the board: a cell selects it, a landing marker launches toward it. */

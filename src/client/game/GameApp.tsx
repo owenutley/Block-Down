@@ -7,12 +7,12 @@ import { LegacyBadge } from '../components/LegacyBadge';
 import { Icon, Streak } from '../components/Icons';
 import { Rocket } from '../components/RocketSprite';
 import { FuelPanel } from './FuelPanel';
-import { getMuted, setMuted, playWinMelody } from '../utils/audio';
+import { getMuted, setMuted, playSystemsOnline } from '../utils/audio';
 import { trackClientEvent } from '../utils/analytics';
 import { openPost } from '../utils/navigation';
 import { useLaunchPlay } from './useLaunchPlay';
 import { HowToModal, LeaderboardModal, Modal, StatsModal } from './Modals';
-import { formatCountdown, formatTime, msUntilNextDaily, parLine, starText } from './format';
+import { formatCountdown, formatTime, msUntilNextDaily, starText } from './format';
 import { getLegacyRank } from '../../shared/legacyAward';
 
 type OpenData = Awaited<ReturnType<typeof trpc.puzzle.open.mutate>>;
@@ -75,12 +75,8 @@ export const GameApp = () => {
     return (
       <div className="center-screen">
         <div className="card">
-          <h1>{data.status === 'retired' ? 'This puzzle is retired' : 'No puzzle here'}</h1>
-          <p className="muted">
-            {data.status === 'retired'
-              ? 'It was made for an older version of Block Down. Today’s daily uses the new launch rules.'
-              : 'This post isn’t a Block Down daily.'}
-          </p>
+          <h1>No puzzle here</h1>
+          <p className="muted">This post isn’t a Block Down daily.</p>
           {latest && (
             <button className="btn primary" onClick={() => openPost(latest)}>
               Play today’s daily
@@ -118,12 +114,9 @@ const Game = ({ data }: { data: Ready }) => {
   const [result, setResult] = useState<Completion | null>(null);
   const [revealed, setRevealed] = useState(data.revealed);
   const [hint, setHint] = useState(data.result ? 'You’ve solved this one. Replays are for fun and aren’t ranked.' : 'Tap a block and the tug latches on.');
-  const [markers, setMarkers] = useState(store.get('bd_markers') !== 'off');
   const [muted, setMutedState] = useState(getMuted());
   const [modal, setModal] = useState<'howto' | 'leaderboard' | 'reveal' | 'stats' | null>(store.get('bd_seen_howto') ? null : 'howto');
   const [legacyBanner, setLegacyBanner] = useState(data.announceLegacyAward && Boolean(data.legacyAward));
-  const [note, setNote] = useState('');
-  const [noteOpen, setNoteOpen] = useState(false);
   const [sharing, setSharing] = useState<'idle' | 'busy' | 'done'>('idle');
   const [subscribed, setSubscribed] = useState(true);
   const [now, setNow] = useState(() => Date.now());
@@ -131,7 +124,7 @@ const Game = ({ data }: { data: Ready }) => {
 
   const onSolved = useCallback(
     (moves: LaunchMove[]) => {
-      playWinMelody();
+      playSystemsOnline();
       trackClientEvent('game_solve_completed');
       setHint(`Docked in ${moves.length} launches.`);
       trpc.puzzle.complete
@@ -204,7 +197,7 @@ const Game = ({ data }: { data: Ready }) => {
   const share = async () => {
     setSharing('busy');
     try {
-      const r = await trpc.puzzle.shareScore.mutate({ puzzleId: puzzle.id, note: note.trim() || undefined });
+      const r = await trpc.puzzle.shareScore.mutate({ puzzleId: puzzle.id });
       showToast(r.success ? 'Score posted to the thread' : r.reason);
       setSharing(r.success ? 'done' : 'idle');
     } catch {
@@ -222,10 +215,6 @@ const Game = ({ data }: { data: Ready }) => {
   const toggleMute = () => {
     setMuted(!muted);
     setMutedState(!muted);
-  };
-  const toggleMarkers = () => {
-    store.set('bd_markers', markers ? 'off' : 'on');
-    setMarkers(!markers);
   };
   const restart = () => {
     setHideWin(false);
@@ -308,7 +297,7 @@ const Game = ({ data }: { data: Ready }) => {
               cubes={play.cubes}
               selected={play.selected}
               robot={play.robot}
-              ghosts={markers ? play.ghosts : []}
+              ghosts={[]}
               onCellTap={(x, y) => act(play.tapCell(x, y))}
               onSwipe={launch}
               label={`Puzzle board, ${puzzle.width} by ${puzzle.height}`}
@@ -329,7 +318,7 @@ const Game = ({ data }: { data: Ready }) => {
           </div>
 
           <div className="panel">
-            <div className="stats">
+            <div className="stats desktop-only">
               <div>
                 <span className="big">{play.launches}</span> <span className="label">launches · par {puzzle.par}</span>
               </div>
@@ -338,7 +327,7 @@ const Game = ({ data }: { data: Ready }) => {
                 {play.onBeacons}/{puzzle.blocks.length} docked
               </span>
             </div>
-            <p className="hint" aria-live="polite">
+            <p className="hint desktop-only" aria-live="polite">
               {hint}
             </p>
             <div className="controls">
@@ -346,10 +335,8 @@ const Game = ({ data }: { data: Ready }) => {
                 Undo
               </button>
               <button className="btn" onClick={restart}>
-                Restart
-              </button>
-              <button className="btn" onClick={toggleMarkers} aria-pressed={markers}>
-                Markers {markers ? 'on' : 'off'}
+                <span className="mobile-only">Reset</span>
+                <span className="desktop-only">Restart</span>
               </button>
               {play.status === 'solved' && hideWin && (
                 <button className="btn primary" onClick={() => setHideWin(false)}>
@@ -360,7 +347,7 @@ const Game = ({ data }: { data: Ready }) => {
                 Show solution
               </button>
             </div>
-            <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+            <p className="muted desktop-only" style={{ margin: 0, fontSize: 13 }}>
               {data.streak > 0 && (
                 <>
                   <Streak days={data.streak} suffix="-day streak" /> ·{' '}
@@ -383,11 +370,26 @@ const Game = ({ data }: { data: Ready }) => {
               {result ? starText(result.stars) : '···'}
             </div>
             <p className="win-main">
-              {play.launches} launches · par {puzzle.par}
+              {play.launches}/{puzzle.par} launches
               {result?.isNew && result.seconds ? ` · ${formatTime(result.seconds)}` : ''}
+              {result && result.streak > 0 && (
+                <>
+                  {' · '}
+                  <Streak days={result.streak} suffix="-day streak" />
+                </>
+              )}
             </p>
-            <p>{result?.revealed ? 'Solved with the solution shown, so it earns 1 star.' : parLine(play.launches, puzzle.par)}</p>
-            <FuelPanel start={data.rocket} end={result?.rocket ?? null} pending={willFuel && !result} added={result?.fuelAdded ?? false} note={fuelNote} />
+            <FuelPanel
+              start={data.rocket}
+              end={result?.rocket ?? null}
+              pending={willFuel && !result}
+              added={result?.fuelAdded ?? false}
+              note={fuelNote}
+              goldStart={data.gold.balance}
+              goldEnd={result?.gold.balance ?? null}
+              goldAdded={result?.goldAdded ?? 0}
+              goldArea={result?.gold.area ?? data.gold.area}
+            />
             {result?.rank && (
               <p>
                 Rank <b>#{result.rank}</b>
@@ -395,21 +397,7 @@ const Game = ({ data }: { data: Ready }) => {
                 {data.isToday ? ' today' : ''}
               </p>
             )}
-            {result && result.streak > 0 && (
-              <p>
-                <Streak days={result.streak} suffix="-day streak" />
-              </p>
-            )}
             {result && !result.isNew && <p>{replayLine(result)}</p>}
-            {canShare && noteOpen && (
-              <textarea
-                placeholder="Your note goes above your score in the comment"
-                value={note}
-                maxLength={500}
-                autoFocus
-                onChange={(e) => setNote(e.target.value)}
-              />
-            )}
             <div className="row">
               {canShare && (
                 <button className="btn gold" onClick={share} disabled={sharing === 'busy'}>
@@ -423,11 +411,6 @@ const Game = ({ data }: { data: Ready }) => {
                 Play again
               </button>
             </div>
-            {canShare && !noteOpen && (
-              <button className="link-btn" onClick={() => setNoteOpen(true)}>
-                Add a note to your score
-              </button>
-            )}
             {!subscribed && (
               <button className="btn primary" onClick={subscribe}>
                 Join for tomorrow’s puzzle
@@ -442,13 +425,15 @@ const Game = ({ data }: { data: Ready }) => {
       {modal === 'leaderboard' && <LeaderboardModal puzzleId={puzzle.id} par={puzzle.par} onClose={closeModal} />}
       {modal === 'reveal' && (
         <Modal title="Show the solution?" onClose={closeModal}>
-          <p style={{ margin: 0 }}>You haven’t solved this one yet. Seeing the solution first takes you off today’s leaderboard.</p>
+          <p style={{ margin: 0 }}>
+            You haven’t solved this one yet. If you view the solution now, you won’t be able to appear on today’s leaderboard.
+          </p>
           <div className="controls">
             <button className="btn primary" onClick={closeModal}>
               Keep trying
             </button>
             <button className="btn" onClick={reveal}>
-              Show it
+              Show solution
             </button>
           </div>
         </Modal>

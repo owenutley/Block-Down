@@ -1,12 +1,21 @@
+/**
+ * Block Down sound effects: a working space dock. Magnetic clamps, thrusters, hull impacts, hydraulic
+ * docking clamps and ship computers, all synthesized live with Web Audio (no audio files to load).
+ * Every sound goes through one master bus with a compressor, so overlapping sounds stay even.
+ */
+
 let audioCtx: AudioContext | null = null;
+let master: AudioNode | null = null;
+let noiseBuffer: AudioBuffer | null = null;
 let isMuted = false;
 
-// Load initial mute state from localStorage safely
+const MUTE_KEY = 'block_down_muted';
+
 if (typeof window !== 'undefined') {
   try {
-    isMuted = localStorage.getItem('block_down_muted') === 'true';
-  } catch (e) {
-    console.warn('Failed to read from localStorage (likely blocked by iframe sandbox):', e);
+    isMuted = localStorage.getItem(MUTE_KEY) === 'true';
+  } catch {
+    // storage can be blocked in the Reddit iframe; sound stays on
   }
 }
 
@@ -17,9 +26,7 @@ export const getAudioContext = (): AudioContext | null => {
       window.AudioContext ||
       // @ts-expect-error webkitAudioContext is a legacy Safari feature
       window.webkitAudioContext;
-    if (AudioContextClass) {
-      audioCtx = new AudioContextClass();
-    }
+    if (AudioContextClass) audioCtx = new AudioContextClass();
   }
   return audioCtx;
 };
@@ -30,314 +37,231 @@ export const setMuted = (muted: boolean) => {
   isMuted = muted;
   if (typeof window !== 'undefined') {
     try {
-      localStorage.setItem('block_down_muted', String(muted));
-    } catch (e) {
-      console.warn('Failed to write to localStorage (likely blocked by iframe sandbox):', e);
+      localStorage.setItem(MUTE_KEY, String(muted));
+    } catch {
+      // storage can be blocked in the Reddit iframe
     }
   }
 };
 
-let lastToneTime = 0;
-
-const playTone = (freq: number, type: OscillatorType, duration: number, startVol = 0.1, endVol = 0.0001, pitchSlideTo?: number) => {
-  if (isMuted) return;
-  const nowMs = Date.now();
-  if (nowMs - lastToneTime < 45) return;
-  lastToneTime = nowMs;
-
+/** The context and the master bus input, or null when muted or audio isn't available. */
+const bus = (): { ctx: AudioContext; out: AudioNode; t: number } | null => {
+  if (isMuted) return null;
   const ctx = getAudioContext();
-  if (!ctx) return;
-
-  // Resume context if suspended
-  if (ctx.state === 'suspended') {
-    void ctx.resume();
+  if (!ctx) return null;
+  if (ctx.state === 'suspended') void ctx.resume();
+  if (!master) {
+    const gain = ctx.createGain();
+    gain.gain.value = 0.9;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -18;
+    comp.ratio.value = 4;
+    gain.connect(comp);
+    comp.connect(ctx.destination);
+    master = gain;
   }
-
-  const osc = ctx.createOscillator();
-  const gainNode = ctx.createGain();
-
-  osc.type = type;
-  osc.frequency.setValueAtTime(freq, ctx.currentTime);
-
-  if (pitchSlideTo) {
-    osc.frequency.exponentialRampToValueAtTime(pitchSlideTo, ctx.currentTime + duration);
-  }
-
-  gainNode.gain.setValueAtTime(startVol, ctx.currentTime);
-  gainNode.gain.exponentialRampToValueAtTime(endVol, ctx.currentTime + duration);
-
-  osc.connect(gainNode);
-  gainNode.connect(ctx.destination);
-
-  osc.start(ctx.currentTime);
-  osc.stop(ctx.currentTime + duration);
+  return { ctx, out: master, t: ctx.currentTime };
 };
 
-export const playSlideSound = (distance: number = 1) => {
-  // Dynamic frequency sweep pitch-shifted higher for longer slides, culminating in an energetic kinetic whoosh
-  const dist = Math.max(1, Math.min(8, distance));
-  const baseFreq = 200 + (dist - 1) * 28; // 200Hz up to ~400Hz base
-  const endFreq = baseFreq * (1.6 + dist * 0.1);
-  const duration = Math.min(0.24, 0.08 + dist * 0.02);
-  playTone(baseFreq, 'triangle', duration, 0.09, 0.001, endFreq);
+/** One second of white noise, made once: the raw material for hiss, whoosh and static. */
+const getNoise = (ctx: AudioContext): AudioBuffer => {
+  if (!noiseBuffer) {
+    noiseBuffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const data = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  }
+  return noiseBuffer;
 };
 
-export const playBlockPushSound = () => {
-  // Crisp wooden/stone clack sound synthesized via dual-resonance transient with natural micro-variation
-  const ctx = getAudioContext();
-  if (!ctx || isMuted) return;
-  if (ctx.state === 'suspended') {
-    void ctx.resume();
-  }
-
-  const now = ctx.currentTime;
-  // Subtle organic pitch variation (±4%) so repeated pushes feel natural and tactile
-  const jitter = 0.96 + Math.random() * 0.08;
-
-  // 1. Sharp high-frequency click/snap (880Hz down to 240Hz in 40ms)
-  const snapOsc = ctx.createOscillator();
-  const snapGain = ctx.createGain();
-  snapOsc.type = 'triangle';
-  snapOsc.frequency.setValueAtTime(880 * jitter, now);
-  snapOsc.frequency.exponentialRampToValueAtTime(240 * jitter, now + 0.04);
-  snapGain.gain.setValueAtTime(0.14, now);
-  snapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
-  snapOsc.connect(snapGain);
-  snapGain.connect(ctx.destination);
-  snapOsc.start(now);
-  snapOsc.stop(now + 0.045);
-
-  // 2. Solid stone/wood body resonance (360Hz down to 130Hz in 55ms)
-  const bodyOsc = ctx.createOscillator();
-  const bodyGain = ctx.createGain();
-  bodyOsc.type = 'sine';
-  bodyOsc.frequency.setValueAtTime(360 * jitter, now);
-  bodyOsc.frequency.exponentialRampToValueAtTime(130 * jitter, now + 0.055);
-  bodyGain.gain.setValueAtTime(0.12, now);
-  bodyGain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
-  bodyOsc.connect(bodyGain);
-  bodyGain.connect(ctx.destination);
-  bodyOsc.start(now);
-  bodyOsc.stop(now + 0.06);
+/** Quick attack, exponential decay. */
+const envelope = (gain: AudioParam, t: number, peak: number, attack: number, decay: number) => {
+  gain.setValueAtTime(0.0001, t);
+  gain.linearRampToValueAtTime(peak, t + attack);
+  gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
 };
 
-export const playPortalSound = () => {
-  // Subtle, soft portal warp whoosh
-  const ctx = getAudioContext();
-  if (!ctx || isMuted) return;
-  if (ctx.state === 'suspended') {
-    void ctx.resume();
-  }
+type ToneOpts = {
+  type: OscillatorType;
+  freq: number;
+  /** Glide to this frequency over the sound. */
+  to?: number;
+  at: number;
+  dur: number;
+  peak: number;
+  attack?: number;
+  /** Lowpass cutoff, to take the edge off square and sawtooth waves. */
+  lowpass?: number;
+};
 
-  const now = ctx.currentTime;
+const tone = (ctx: AudioContext, out: AudioNode, o: ToneOpts) => {
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
-
-  osc.type = 'sine';
-  // Gentle pitch swoop up and down
-  osc.frequency.setValueAtTime(300, now);
-  osc.frequency.exponentialRampToValueAtTime(520, now + 0.08);
-  osc.frequency.exponentialRampToValueAtTime(360, now + 0.18);
-
-  // Smooth attack and decay
-  gain.gain.setValueAtTime(0.01, now);
-  gain.gain.linearRampToValueAtTime(0.07, now + 0.04);
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
-
-  osc.connect(gain);
-  gain.connect(ctx.destination);
-  osc.start(now);
-  osc.stop(now + 0.19);
+  osc.type = o.type;
+  osc.frequency.setValueAtTime(o.freq, o.at);
+  if (o.to) osc.frequency.exponentialRampToValueAtTime(o.to, o.at + o.dur);
+  envelope(gain.gain, o.at, o.peak, o.attack ?? 0.004, o.dur);
+  let node: AudioNode = osc;
+  if (o.lowpass) {
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = o.lowpass;
+    osc.connect(f);
+    node = f;
+  }
+  node.connect(gain);
+  gain.connect(out);
+  osc.start(o.at);
+  osc.stop(o.at + (o.attack ?? 0.004) + o.dur + 0.05);
 };
 
-export const playThudSound = () => {
-  // Subtle, quiet low punch thud for wall bumps
-  playTone(120, 'triangle', 0.08, 0.10, 0.001, 50);
+type NoiseOpts = {
+  filter: BiquadFilterType;
+  freq: number;
+  /** Sweep the filter to this frequency over the sound. */
+  to?: number;
+  q?: number;
+  at: number;
+  dur: number;
+  peak: number;
+  attack?: number;
 };
 
-export const playUndoSound = () => {
-  // Gentle backwards swoop indicating a rewound move
-  playTone(380, 'sine', 0.12, 0.08, 0.001, 190);
+const noise = (ctx: AudioContext, out: AudioNode, o: NoiseOpts) => {
+  const src = ctx.createBufferSource();
+  src.buffer = getNoise(ctx);
+  src.loop = true;
+  const f = ctx.createBiquadFilter();
+  f.type = o.filter;
+  f.frequency.setValueAtTime(o.freq, o.at);
+  if (o.to) f.frequency.exponentialRampToValueAtTime(o.to, o.at + o.dur);
+  f.Q.value = o.q ?? 0.7;
+  const gain = ctx.createGain();
+  envelope(gain.gain, o.at, o.peak, o.attack ?? 0.003, o.dur);
+  src.connect(f);
+  f.connect(gain);
+  gain.connect(out);
+  src.start(o.at, Math.random() * 0.5);
+  src.stop(o.at + (o.attack ?? 0.003) + o.dur + 0.05);
+};
+
+/** Small random pitch variation so repeated sounds don't feel canned. */
+const jitter = () => 0.96 + Math.random() * 0.08;
+
+/** Tug latches onto a block: magnetic clamp click and thunk, then a tiny servo chirp. */
+export const playLatch = () => {
+  const b = bus();
+  if (!b) return;
+  const { ctx, out, t } = b;
+  const j = jitter();
+  noise(ctx, out, { filter: 'highpass', freq: 3200, at: t, dur: 0.02, peak: 0.22 });
+  tone(ctx, out, { type: 'sine', freq: 150 * j, to: 70 * j, at: t + 0.012, dur: 0.09, peak: 0.32 });
+  tone(ctx, out, { type: 'square', freq: 900 * j, to: 1400 * j, at: t + 0.05, dur: 0.045, peak: 0.025, lowpass: 2200 });
 };
 
 /**
- * Harmonic multi-voice chord synthesizer that plays lush, ascending chords
- * as consecutive blocks lock into destinations (Root -> 3rd -> 5th -> 7th/Octave).
- * Includes a tactile mechanical/crystal lock transient for crisp physical feedback.
+ * Thruster ignition: a spark, a whoosh that falls away over the slide, and a low engine rumble.
+ * `slideMs` is how long the block travels, so longer launches burn longer.
  */
-export const playMatchSound = (matchedIndex: number = 0) => {
-  const ctx = getAudioContext();
-  if (!ctx || isMuted) return;
-  if (ctx.state === 'suspended') {
-    void ctx.resume();
+export const playThrust = (slideMs: number) => {
+  const b = bus();
+  if (!b) return;
+  const { ctx, out, t } = b;
+  const dur = Math.max(0.12, Math.min(1.1, slideMs / 1000)) + 0.08;
+  noise(ctx, out, { filter: 'highpass', freq: 2500, at: t, dur: 0.03, peak: 0.14 });
+  noise(ctx, out, { filter: 'bandpass', freq: 1900, to: 380, q: 0.9, at: t + 0.01, dur, peak: 0.2, attack: 0.02 });
+  tone(ctx, out, { type: 'sawtooth', freq: 58, to: 44, at: t, dur, peak: 0.16, attack: 0.02, lowpass: 320 });
+};
+
+/** A block stops against an asteroid or another block: a deep hull thud with a short metal clang. */
+export const playImpact = () => {
+  const b = bus();
+  if (!b) return;
+  const { ctx, out, t } = b;
+  const j = jitter();
+  tone(ctx, out, { type: 'sine', freq: 115 * j, to: 42, at: t, dur: 0.16, peak: 0.42 });
+  noise(ctx, out, { filter: 'lowpass', freq: 900, at: t, dur: 0.06, peak: 0.2 });
+  // Two inharmonic partials read as struck metal rather than a musical note.
+  tone(ctx, out, { type: 'sine', freq: 523 * j, at: t + 0.004, dur: 0.22, peak: 0.05 });
+  tone(ctx, out, { type: 'sine', freq: 797 * j, at: t + 0.004, dur: 0.16, peak: 0.035 });
+};
+
+/** Power-up pitch steps for each block docked so far: root, third, fifth, octave. */
+const DOCK_STEPS = [0, 4, 7, 12];
+
+/**
+ * A port catches its block: four docking clamps latch in quick succession (the four clamp tabs in
+ * the animation), hydraulics hiss, and a power-up tone rises. Each further block docked powers up
+ * a step higher, so a solve climbs toward completion.
+ */
+export const playDock = (dockedIndex = 0) => {
+  const b = bus();
+  if (!b) return;
+  const { ctx, out, t } = b;
+  for (let i = 0; i < 4; i++) {
+    const at = t + i * 0.045;
+    noise(ctx, out, { filter: 'highpass', freq: 2600, at, dur: 0.015, peak: 0.26 });
+    tone(ctx, out, { type: 'sine', freq: 190 - i * 12, to: 90, at, dur: 0.045, peak: 0.18 });
   }
+  noise(ctx, out, { filter: 'highpass', freq: 4200, to: 6000, at: t + 0.16, dur: 0.32, peak: 0.08, attack: 0.02 });
+  const step = DOCK_STEPS[((dockedIndex % DOCK_STEPS.length) + DOCK_STEPS.length) % DOCK_STEPS.length]!;
+  const base = 220 * 2 ** (step / 12);
+  tone(ctx, out, { type: 'sine', freq: base, to: base * 1.5, at: t + 0.2, dur: 0.38, peak: 0.08, attack: 0.03 });
+  tone(ctx, out, { type: 'triangle', freq: base * 2, to: base * 3, at: t + 0.2, dur: 0.32, peak: 0.03, attack: 0.03 });
+};
 
-  const now = ctx.currentTime;
+/** A docked block is launched back out: the clamps release with a hiss and an unlatch. */
+export const playUndock = () => {
+  const b = bus();
+  if (!b) return;
+  const { ctx, out, t } = b;
+  noise(ctx, out, { filter: 'highpass', freq: 5000, to: 3000, at: t, dur: 0.12, peak: 0.07 });
+  tone(ctx, out, { type: 'sine', freq: 90, to: 180, at: t, dur: 0.06, peak: 0.16 });
+  noise(ctx, out, { filter: 'highpass', freq: 2600, at: t + 0.05, dur: 0.012, peak: 0.16 });
+};
 
-  // 1. Tactile socket lock transient snap (1400Hz -> 460Hz in 30ms)
-  const clickOsc = ctx.createOscillator();
-  const clickGain = ctx.createGain();
-  clickOsc.type = 'triangle';
-  clickOsc.frequency.setValueAtTime(1400, now);
-  clickOsc.frequency.exponentialRampToValueAtTime(460, now + 0.03);
-  clickGain.gain.setValueAtTime(0.12, now);
-  clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
-  clickOsc.connect(clickGain);
-  clickGain.connect(ctx.destination);
-  clickOsc.start(now);
-  clickOsc.stop(now + 0.035);
+/** The block can't move that way: a servo straining against something, two low buzzes. */
+export const playStuck = () => {
+  const b = bus();
+  if (!b) return;
+  const { ctx, out, t } = b;
+  tone(ctx, out, { type: 'square', freq: 82, at: t, dur: 0.06, peak: 0.07, lowpass: 600 });
+  tone(ctx, out, { type: 'square', freq: 78, at: t + 0.09, dur: 0.07, peak: 0.07, lowpass: 600 });
+};
 
-  // 2. Harmonically ascending musical scale (C, D, E, F, G, A) with crystal octave chimes:
-  // Tone 0 (Block 1): C (C5: 523.25Hz, G5: 783.99Hz, C6: 1046.50Hz)
-  // Tone 1 (Block 2): D (D5: 587.33Hz, A5: 880.00Hz, D6: 1174.66Hz)
-  // Tone 2 (Block 3): E (E5: 659.25Hz, B5: 987.77Hz, E6: 1318.51Hz)
-  // Tone 3 (Block 4): F (F5: 698.46Hz, C6: 1046.50Hz, F6: 1396.91Hz)
-  // Tone 4 (Block 5): G (G5: 783.99Hz, D6: 1174.66Hz, G6: 1567.98Hz)
-  // Tone 5 (Block 6): A (A5: 880.00Hz, E6: 1318.51Hz, A6: 1760.00Hz)
-  // If > 6 blocks are matched, wraps back to Tone 0 (C) using modulo 6
-  const scaleToneSets = [
-    [523.25, 783.99, 1046.50],  // Tone 0 (C): C5, G5, C6
-    [587.33, 880.00, 1174.66],  // Tone 1 (D): D5, A5, D6
-    [659.25, 987.77, 1318.51],  // Tone 2 (E): E5, B5, E6
-    [698.46, 1046.50, 1396.91], // Tone 3 (F): F5, C6, F6
-    [783.99, 1174.66, 1567.98], // Tone 4 (G): G5, D6, G6
-    [880.00, 1318.51, 1760.00], // Tone 5 (A): A5, E6, A6
-  ];
+/** A block drifts off into space: the engine fades away, power drops, and the radio crackles. */
+export const playLost = () => {
+  const b = bus();
+  if (!b) return;
+  const { ctx, out, t } = b;
+  noise(ctx, out, { filter: 'bandpass', freq: 900, to: 180, q: 1.2, at: t, dur: 0.9, peak: 0.12, attack: 0.05 });
+  tone(ctx, out, { type: 'sine', freq: 660, to: 110, at: t + 0.05, dur: 1.0, peak: 0.07, attack: 0.04 });
+  noise(ctx, out, { filter: 'bandpass', freq: 2600, q: 5, at: t + 0.45, dur: 0.35, peak: 0.05 });
+};
 
-  // Modulo wrap around every 6 blocks (starts again with C if > 6)
-  const safeIndex = ((matchedIndex % scaleToneSets.length) + scaleToneSets.length) % scaleToneSets.length;
-  const chord = scaleToneSets[safeIndex] ?? scaleToneSets[0]!;
-
-  // Warm bell lowpass filter to keep harmonics smooth and prevent clipping
-  const filter = ctx.createBiquadFilter();
-  filter.type = 'lowpass';
-  filter.frequency.setValueAtTime(3600, now);
-  filter.connect(ctx.destination);
-
-  // Stagger notes by 14ms micro-strum for crystal bell acoustics
-  chord.forEach((freq, idx) => {
-    const noteTime = now + idx * 0.014;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-
-    osc.type = idx === 0 ? 'sine' : 'triangle';
-    osc.frequency.setValueAtTime(freq, noteTime);
-
-    const noteVol = 0.08 / (1 + idx * 0.28);
-    const duration = 0.38 + idx * 0.04;
-
-    gain.gain.setValueAtTime(0.001, noteTime);
-    gain.gain.linearRampToValueAtTime(noteVol, noteTime + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.0001, noteTime + duration);
-
-    osc.connect(gain);
-    gain.connect(filter);
-
-    osc.start(noteTime);
-    osc.stop(noteTime + duration + 0.02);
-  });
+/** Undo: a servo whirring in reverse. */
+export const playRewind = () => {
+  const b = bus();
+  if (!b) return;
+  const { ctx, out, t } = b;
+  tone(ctx, out, { type: 'sawtooth', freq: 320, to: 960, at: t, dur: 0.13, peak: 0.05, lowpass: 1600 });
+  noise(ctx, out, { filter: 'highpass', freq: 2800, at: t + 0.13, dur: 0.015, peak: 0.12 });
 };
 
 /**
- * Subtle descending unlatch sound played when a block is moved OUT of its target zone.
+ * Puzzle solved, "systems online": ship-computer chirps, then a reactor hum swells up under a soft
+ * chime. Starts a beat after the last dock so the two don't pile up.
  */
-export const playUnmatchSound = () => {
-  const ctx = getAudioContext();
-  if (!ctx || isMuted) return;
-  if (ctx.state === 'suspended') {
-    void ctx.resume();
-  }
-
-  const now = ctx.currentTime;
-  const notes = [587.33, 440.00]; // Soft D5 -> A4 descent
-
-  notes.forEach((freq, idx) => {
-    const noteTime = now + idx * 0.035;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(freq, noteTime);
-
-    gain.gain.setValueAtTime(0.001, noteTime);
-    gain.gain.linearRampToValueAtTime(0.045, noteTime + 0.008);
-    gain.gain.exponentialRampToValueAtTime(0.0001, noteTime + 0.14);
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-
-    osc.start(noteTime);
-    osc.stop(noteTime + 0.15);
+export const playSystemsOnline = () => {
+  const b = bus();
+  if (!b) return;
+  const { ctx, out } = b;
+  const t = b.t + 0.35;
+  [880, 1174.66, 1318.51, 1760].forEach((freq, i) => {
+    tone(ctx, out, { type: 'square', freq, at: t + i * 0.07, dur: 0.06, peak: 0.035, lowpass: 3200 });
   });
-};
-
-/**
- * Celebratory orchestral synth fanfare on puzzle completion.
- * Plays an energetic ascending arpeggio resolving into a resonant, shimmering major chord.
- */
-export const playWinMelody = () => {
-  const ctx = getAudioContext();
-  if (!ctx || isMuted) return;
-  if (ctx.state === 'suspended') {
-    void ctx.resume();
-  }
-
-  const now = ctx.currentTime;
-
-  // 1. Energetic ascending celebratory fanfare arpeggio (B5 -> C6 -> D6 -> E6 -> G6 -> C7)
-  const arpeggio = [987.77, 1046.50, 1174.66, 1318.51, 1567.98, 2093.00];
-
-  arpeggio.forEach((freq, index) => {
-    const noteTime = now + index * 0.08;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(freq, noteTime);
-
-    gain.gain.setValueAtTime(0.001, noteTime);
-    gain.gain.linearRampToValueAtTime(0.09, noteTime + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.0001, noteTime + 0.24);
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-
-    osc.start(noteTime);
-    osc.stop(noteTime + 0.25);
-  });
-
-  // 2. Final sustained triumphant chord (C5 + G5 + C6 + E6 + G6) with shimmering vibrato
-  const chordStart = now + arpeggio.length * 0.08 + 0.03;
-  const finalChord = [523.25, 783.99, 1046.50, 1318.51, 1567.98];
-  const chordDuration = 1.2;
-
-  finalChord.forEach((freq, idx) => {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-
-    osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
-    osc.frequency.setValueAtTime(freq, chordStart);
-
-    // Subtle pitch vibrato for lush shimmer on the top voices
-    if (idx >= 2) {
-      const lfo = ctx.createOscillator();
-      const lfoGain = ctx.createGain();
-      lfo.frequency.setValueAtTime(5.5, chordStart); // 5.5 Hz vibrato
-      lfoGain.gain.setValueAtTime(3.0, chordStart);
-      lfo.connect(lfoGain);
-      lfoGain.connect(osc.frequency);
-      lfo.start(chordStart);
-      lfo.stop(chordStart + chordDuration);
-    }
-
-    gain.gain.setValueAtTime(0.001, chordStart);
-    gain.gain.linearRampToValueAtTime(0.10 / (1 + idx * 0.2), chordStart + 0.04);
-    gain.gain.exponentialRampToValueAtTime(0.0001, chordStart + chordDuration);
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-
-    osc.start(chordStart);
-    osc.stop(chordStart + chordDuration + 0.05);
-  });
+  const hum = t + 0.3;
+  tone(ctx, out, { type: 'sine', freq: 110, at: hum, dur: 1.1, peak: 0.1, attack: 0.25 });
+  tone(ctx, out, { type: 'sine', freq: 165, at: hum, dur: 1.0, peak: 0.06, attack: 0.25 });
+  tone(ctx, out, { type: 'triangle', freq: 220, at: hum, dur: 0.9, peak: 0.04, attack: 0.25 });
+  tone(ctx, out, { type: 'sine', freq: 1760, at: hum + 0.15, dur: 0.8, peak: 0.035, attack: 0.01 });
 };

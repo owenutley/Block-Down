@@ -1,65 +1,47 @@
-
+import { describe, expect, it } from 'vitest';
 import {
   getMuted,
   setMuted,
-  playBlockPushSound,
-  playUndoSound,
-  playMatchSound,
-  playUnmatchSound,
-  playWinMelody,
-  playPortalSound,
-  playThudSound,
+  playDock,
+  playImpact,
+  playLatch,
+  playLost,
+  playRewind,
+  playStuck,
+  playSystemsOnline,
+  playThrust,
+  playUndock,
 } from './audio';
 
-describe('Audio Synthesizer Utilities', () => {
-  beforeEach(() => {
-    vi.restoreAllMocks();
-  });
+const playAll = () => {
+  playLatch();
+  playThrust(0);
+  playThrust(300);
+  playThrust(5000);
+  playImpact();
+  for (const i of [-1, 0, 1, 2, 3, 4, 99]) playDock(i);
+  playUndock();
+  playStuck();
+  playLost();
+  playRewind();
+  playSystemsOnline();
+};
 
-  it('toggles muted state correctly', () => {
+describe('dock sound effects', () => {
+  it('toggles muted state', () => {
     setMuted(true);
     expect(getMuted()).toBe(true);
     setMuted(false);
     expect(getMuted()).toBe(false);
   });
 
-  it('safely handles sound calls when muted without error', () => {
+  it('plays nothing and never throws when muted', () => {
     setMuted(true);
-    expect(() => {
-      playBlockPushSound();
-      playUndoSound();
-      playMatchSound(-1);
-      playMatchSound(0); // Tone 0 (Block 1)
-      playMatchSound(1); // Tone 1 (Block 2)
-      playMatchSound(2); // Tone 2 (Block 3)
-      playMatchSound(3); // Tone 3 (Block 4)
-      playMatchSound(4); // Tone 4 (Block 5)
-      playMatchSound(5); // Tone 5 (Block 6)
-      playMatchSound(6); // Wrap to Tone 0 (Block 7)
-      playMatchSound(7); // Wrap to Tone 1 (Block 8)
-      playMatchSound(12); // Wrap to Tone 0
-      playMatchSound(99);
-      playUnmatchSound();
-      playWinMelody();
-      playPortalSound();
-      playThudSound();
-    }).not.toThrow();
+    expect(playAll).not.toThrow();
   });
 
-  it('safely handles sound calls in headless environment without audio context', () => {
+  it('never throws without an audio context (headless)', () => {
     setMuted(false);
-    expect(() => {
-      playBlockPushSound();
-      playUndoSound();
-      playMatchSound(0);
-      playMatchSound(1);
-      playMatchSound(2);
-      playMatchSound(3);
-      playMatchSound(4);
-      playMatchSound(5);
-      playMatchSound(6);
-      playUnmatchSound();
-      playWinMelody();
-    }).not.toThrow();
+    expect(playAll).not.toThrow();
   });
 });
