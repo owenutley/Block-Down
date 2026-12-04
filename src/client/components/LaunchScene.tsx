@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Rocket } from './RocketSprite';
+import { Asteroid } from './AsteroidSprite';
 
 /**
- * The launch post's animation, played once: ignition on the pad, liftoff, cruise through the stars,
+ * The launch post's animation, played once: ignition on the asteroid, liftoff, cruise through the stars,
  * the destination rising into view, touchdown. CSS does the motion; this only steps the phases.
  */
 type Phase = 'pad' | 'ascent' | 'cruise' | 'arrival' | 'landed';
@@ -54,7 +55,7 @@ export const LaunchScene = ({ destination }: { destination: string }) => {
         <div className="ls-stars" />
         <div className="ls-planet" />
         <div className="ls-ground">
-          <div className="ls-tower" />
+          <Asteroid />
         </div>
         <div className="ls-rocket">
           <Rocket fill={1} engine={phase !== 'landed'} />

@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { trpc } from './trpc';
 import { Rocket } from './components/RocketSprite';
 import { LaunchScene } from './components/LaunchScene';
+import { Asteroid } from './components/AsteroidSprite';
 import { openPost } from './utils/navigation';
 import { formatCountdown } from './game/format';
 
@@ -85,7 +86,10 @@ export const RocketPage = () => {
       <span className="chip">
         {status.launched ? 'Launched' : status.full && status.launchAt ? <Countdown to={status.launchAt} clockOffset={clockOffset} /> : 'Fuel the rocket'}
       </span>
-      <Rocket fill={fill} pumping={!status.full} engine={status.full && !status.launched} />
+      <div className="rocket-perch">
+        <Rocket fill={fill} pumping={!status.full} engine={status.full && !status.launched} />
+        <Asteroid />
+      </div>
       <p className="count">
         {status.fuel.toLocaleString()} / {status.goal.toLocaleString()} fuel cells
       </p>

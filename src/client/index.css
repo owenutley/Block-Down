@@ -276,6 +276,11 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outl
 .rocket-page { height: 100%; display: grid; align-content: center; justify-items: center; gap: 10px; padding: 14px; text-align: center; overflow: hidden; }
 .rocket-page h1 { margin: 0; font: 700 clamp(28px, 8vw, 42px) / 1 var(--pixel); text-shadow: 0 0 24px #3fd8ff55; }
 .rocket-page > .rocket { height: min(38vh, 200px); width: auto; }
+/* The rocket standing on its asteroid. The rocket art's body is 2 of its 20 units right of center and
+   its last 4.5 of 28 rows are flame space, so it shifts left and overlaps the rock by that much. */
+.rocket-perch { --rh: min(30vh, 170px); display: grid; justify-items: center; }
+.rocket-perch .rocket { position: relative; z-index: 1; height: var(--rh); width: auto; translate: -10% 0; margin-bottom: calc(var(--rh) * -4.5 / 28); }
+.rocket-perch .asteroid { display: block; width: calc(var(--rh) * 1.5); height: auto; }
 .rocket-page .count { margin: 0; font: 700 20px/1.2 var(--pixel); font-variant-numeric: tabular-nums; }
 .rocket-page .fuel-bar { width: min(320px, 90%); }
 .rocket-page .line { margin: 0; color: var(--mute); font-size: 14px; max-width: 380px; }
@@ -285,7 +290,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outl
    the phase that moves something, so "Watch again" snaps back to the pad instead of flying backward. */
 .launch { display: grid; justify-items: center; gap: 4px; width: 100%; }
 .launch-scene {
-  position: relative; overflow: hidden; width: min(340px, 92vw); height: min(40vh, 240px); border-radius: 14px;
+  --sw: min(340px, 92vw); --sh: min(40vh, 240px);
+  position: relative; overflow: hidden; width: var(--sw); height: var(--sh); border-radius: 14px;
   background: radial-gradient(70% 60% at 50% 30%, #1d2a5a 0%, transparent 70%), #060914; box-shadow: inset 0 0 0 1px #ffffff12;
 }
 .ls-stars {
@@ -300,12 +306,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outl
 .is-arrival .ls-stars { animation-play-state: running; animation-duration: 2.6s; }
 @keyframes ls-stream { to { transform: translateY(120px); } }
 
-.ls-ground { position: absolute; left: 0; right: 0; bottom: 0; height: 16%; background: linear-gradient(#4a5266, #262c3a); border-top: 2px solid #6d7d8f; }
-.ls-tower {
-  position: absolute; bottom: 100%; left: calc(50% - 46px); width: 10px; height: 150%;
-  background: repeating-linear-gradient(45deg, #8fa0b3 0 2px, transparent 2px 7px), repeating-linear-gradient(-45deg, #8fa0b3 0 2px, transparent 2px 7px);
-  border-left: 2px solid #8fa0b3; border-right: 2px solid #8fa0b3;
-}
+.ls-ground { position: absolute; left: 50%; translate: -50% 0; bottom: -2%; width: calc(var(--sw) * 0.55); }
+.ls-ground .asteroid { display: block; width: 100%; height: auto; }
 .is-ascent .ls-ground { transform: translateY(260%); transition: transform 1.7s ease-in; }
 .is-cruise .ls-ground, .is-arrival .ls-ground, .is-landed .ls-ground { transform: translateY(260%); }
 
@@ -319,7 +321,11 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outl
 .is-arrival .ls-planet { transform: translateY(0); transition: transform 2.2s ease-out; }
 .is-landed .ls-planet { transform: translateY(0); }
 
-.ls-rocket { position: absolute; left: 50%; translate: -50% 0; bottom: 15%; height: 46%; aspect-ratio: 20 / 28; }
+.ls-rocket {
+  position: absolute; left: 50%; translate: -60% 0; height: 46%; aspect-ratio: 20 / 28;
+  /* standing on the asteroid: its height (0.55 sw x 14/32), less its -2% offset, less the rocket's flame rows */
+  bottom: calc(var(--sw) * 0.55 * 14 / 32 - var(--sh) * 0.02 - var(--sh) * 0.46 * 4.5 / 28);
+}
 .ls-rocket .rocket { width: 100%; height: 100%; }
 .is-pad .ls-rocket { animation: ls-rumble 0.1s steps(2) infinite; }
 .is-ascent .ls-rocket { bottom: 36%; transition: bottom 1.7s ease-in; }
