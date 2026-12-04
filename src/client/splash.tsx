@@ -1,6 +1,6 @@
 import './index.css';
 
-import { StrictMode, useEffect, useState } from 'react';
+import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { trpc } from './trpc';
 import { SpaceBoard, type BoardCube } from './components/SpaceBoard';
@@ -25,41 +25,66 @@ const SCENE = {
   ],
 };
 
+/**
+ * The loop: the tug launches the cell into its port, it docks, both fade out, then fade back in at
+ * the start. Each phase says where things are, whether they're shown, and how long until the next.
+ */
+type Phase = 'start' | 'launch' | 'docked' | 'fade' | 'reset';
+const PHASES: Record<Phase, { next: Phase; holdMs: number; x: number; home: boolean; hidden: boolean; moveMs: number }> = {
+  start: { next: 'launch', holdMs: 1000, x: 1, home: false, hidden: false, moveMs: 300 },
+  launch: { next: 'docked', holdMs: 420, x: 6, home: false, hidden: false, moveMs: 420 },
+  docked: { next: 'fade', holdMs: 1400, x: 6, home: true, hidden: false, moveMs: 0 },
+  fade: { next: 'reset', holdMs: 320, x: 6, home: true, hidden: true, moveMs: 300 },
+  reset: { next: 'start', holdMs: 60, x: 1, home: false, hidden: true, moveMs: 0 },
+};
+
+const prefersReducedMotion = (): boolean => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
 const DemoBoard = () => {
-  const [phase, setPhase] = useState<'start' | 'slid'>('start');
-  const [thrusting, setThrusting] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  // Reduced motion: hold the docked frame, which shows the goal without anything moving.
+  const [still] = useState(prefersReducedMotion);
+  const [phase, setPhase] = useState<Phase>(still ? 'docked' : 'start');
+  const [onScreen, setOnScreen] = useState(true);
+  const [tabVisible, setTabVisible] = useState(() => document.visibilityState !== 'hidden');
+
+  // Pause the loop while the post is scrolled away or the tab is hidden.
   useEffect(() => {
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    let slid = false;
-    const id = setInterval(() => {
-      slid = !slid;
-      setPhase(slid ? 'slid' : 'start');
-      if (slid) {
-        setThrusting(true);
-        timers.push(setTimeout(() => setThrusting(false), 420));
-      }
-    }, 2600);
+    const el = ref.current;
+    const io = el && 'IntersectionObserver' in window ? new IntersectionObserver(([e]) => setOnScreen(e?.isIntersecting ?? true)) : null;
+    if (el && io) io.observe(el);
+    const onVis = () => setTabVisible(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', onVis);
     return () => {
-      clearInterval(id);
-      timers.forEach(clearTimeout);
+      io?.disconnect();
+      document.removeEventListener('visibilitychange', onVis);
     };
   }, []);
-  const cyanX = phase === 'slid' ? 6 : 1;
+
+  useEffect(() => {
+    if (still || !onScreen || !tabVisible) return;
+    const t = setTimeout(() => setPhase(PHASES[phase].next), PHASES[phase].holdMs);
+    return () => clearTimeout(t);
+  }, [phase, still, onScreen, tabVisible]);
+
+  const p = PHASES[phase];
   const cubes: BoardCube[] = [
-    { color: 'blue', x: cyanX, y: 4, home: phase === 'slid', slideMs: phase === 'slid' ? 420 : 0 },
+    { color: 'blue', x: p.x, y: 4, home: p.home, hidden: p.hidden, slideMs: p.moveMs },
     { color: 'yellow', x: 4, y: 6, home: false },
   ];
   return (
-    <SpaceBoard
-      width={9}
-      height={9}
-      walls={SCENE.walls}
-      targets={SCENE.targets}
-      cubes={cubes}
-      selected={0}
-      robot={{ x: cyanX, y: 4, riding: true, moveMs: phase === 'slid' ? 420 : 0, thrusting }}
-      label="A tug drone launching a glowing fuel cell through an asteroid field"
-    />
+    <div ref={ref}>
+      <SpaceBoard
+        width={9}
+        height={9}
+        walls={SCENE.walls}
+        targets={SCENE.targets}
+        cubes={cubes}
+        selected={0}
+        robot={{ x: p.x, y: 4, riding: true, hidden: p.hidden, moveMs: p.moveMs, thrusting: phase === 'launch' }}
+        label="A tug drone launching a glowing fuel cell through an asteroid field into its port"
+      />
+    </div>
   );
 };
 
@@ -99,7 +124,7 @@ export const Splash = () => {
           {ok.streak > 0 && (
             <>
               {' · '}
-              <Streak days={ok.streak} />
+              <Streak days={ok.streak} suffix="-day streak" />
             </>
           )}
         </p>
@@ -110,7 +135,9 @@ export const Splash = () => {
           Play today’s daily
         </button>
       ) : (
-        <button className="btn primary cta" onClick={(e) => openGame(e)} disabled={!ok}>
+        // Always enabled: opening the game doesn't need the summary, and the game view handles its own
+        // loading and errors. The summary only adds detail to this page.
+        <button className="btn primary cta" onClick={(e) => openGame(e)}>
           {ok?.result ? 'Play again' : ok && !ok.isToday ? 'Play this puzzle' : 'Launch'}
         </button>
       )}

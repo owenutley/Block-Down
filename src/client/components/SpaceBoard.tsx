@@ -9,6 +9,8 @@ export type BoardCube = {
   /** Set while the cube drifts off into space: where it is heading (off the board). */
   driftTo?: Position | undefined;
   slideMs?: number | undefined;
+  /** Fade the cube out (over slideMs). Used by the splash demo loop. */
+  hidden?: boolean | undefined;
 };
 
 export type BoardGhost = { x: number; y: number; dir: LaunchDir; kind: 'land' | 'off'; color: CubeColor };
@@ -21,7 +23,7 @@ export type SpaceBoardProps = {
   cubes: readonly BoardCube[];
   selected: number;
   /** The tug drone. `thrusting` while it pushes a cell across the board. */
-  robot: { x: number; y: number; riding: boolean; drifting?: boolean | undefined; moveMs?: number | undefined; thrusting?: boolean | undefined };
+  robot: { x: number; y: number; riding: boolean; drifting?: boolean | undefined; moveMs?: number | undefined; thrusting?: boolean | undefined; hidden?: boolean | undefined };
   ghosts?: readonly BoardGhost[] | undefined;
   onCellTap?: ((x: number, y: number) => void) | undefined;
   onSwipe?: ((dir: LaunchDir) => void) | undefined;
@@ -131,7 +133,7 @@ export const SpaceBoard = memo((props: SpaceBoardProps) => {
         return (
           <div
             key={`c${i}`}
-            className={`sb-cell sb-cube c-${c.color}${i === selected ? ' is-sel' : ''}${c.home ? ' is-home' : ''}${c.driftTo ? ' is-lost' : ''}`}
+            className={`sb-cell sb-cube c-${c.color}${i === selected ? ' is-sel' : ''}${c.home ? ' is-home' : ''}${c.driftTo ? ' is-lost' : ''}${c.hidden ? ' is-hidden' : ''}`}
             style={{ ...at(pos.x, pos.y), transitionDuration: `${c.slideMs ?? 0}ms` }}
           >
             <div>
@@ -141,7 +143,7 @@ export const SpaceBoard = memo((props: SpaceBoardProps) => {
         );
       })}
       <div
-        className={`sb-cell sb-robot${robot.riding ? ' is-riding' : ''}${robot.drifting ? ' is-lost' : ''}${robot.thrusting ? ' is-thrusting' : ''}`}
+        className={`sb-cell sb-robot${robot.riding ? ' is-riding' : ''}${robot.drifting ? ' is-lost' : ''}${robot.thrusting ? ' is-thrusting' : ''}${robot.hidden ? ' is-hidden' : ''}`}
         style={{ ...at(robot.x, robot.y), transitionDuration: `${robot.moveMs ?? 0}ms` }}
       >
         <RobotSprite />
