@@ -46,16 +46,20 @@ export const createDailyPost = async (date = utcDate()): Promise<DailyPostResult
   await redis.expire(LOCK_KEY(date), LOCK_TTL_SECONDS);
   if (lock !== 1) return { created: false, postId: (await redis.get(KEYS.DATE_POST(date))) ?? null, number: null };
 
+  let number: number | null = null;
+  let postId: string | null = null;
   try {
     const puzzle = await ensureDailyPuzzle(date);
     const level = getDailyLevel(puzzle.difficulty10);
-    const number = await redis.incrBy(KEYS.DAILY_COUNTER, 1);
+    number = await redis.incrBy(KEYS.DAILY_COUNTER, 1);
     const shareImageUrl = await getOrUploadShareImageUrl();
     const post = await reddit.submitCustomPost({
       title: `Daily Puzzle #${number} · ${puzzle.difficulty10}/10 ${level.label}`,
       styles: shareImageUrl ? { shareImageUrl } : undefined,
     });
-    await reddit.approve(post.id);
+    postId = post.id;
+    // Link the post before anything else can fail: once DATE_POST is set, retries find this post
+    // instead of creating a second one.
     await Promise.all([
       redis.set(KEYS.POST_PUZZLE(post.id), puzzle.id),
       redis.set(KEYS.PUZZLE_POST(puzzle.id), post.id),
@@ -63,6 +67,12 @@ export const createDailyPost = async (date = utcDate()): Promise<DailyPostResult
       redis.set(KEYS.NUMBER_POST(number), post.id),
       redis.set(KEYS.DATE_POST(date), post.id),
     ]);
+
+    try {
+      await reddit.approve(post.id);
+    } catch (err) {
+      console.error(`Failed to approve daily post ${post.id}:`, err);
+    }
 
     try {
       const scores = await reddit.submitComment({
@@ -77,10 +87,24 @@ export const createDailyPost = async (date = utcDate()): Promise<DailyPostResult
       console.error('Failed to post the scores comment:', err);
     }
 
-    await finalizePreviousDailyLeaderboards(date);
+    try {
+      await finalizePreviousDailyLeaderboards(date);
+    } catch (err) {
+      console.error('Failed to finalize previous daily leaderboards:', err);
+    }
     return { created: true, postId: post.id, number };
   } catch (err) {
-    // Let a later attempt (scheduler retry or the mod menu) try again.
+    if (postId) {
+      // The post exists but linking it failed. Keep the lock so a retry can't post a duplicate;
+      // a moderator needs to look at it.
+      console.error(`Daily ${date}: post ${postId} was created but could not be linked to its puzzle.`, err);
+      throw err;
+    }
+    // Nothing was posted. Give back the puzzle number if nobody has taken a later one, then let
+    // a later attempt (scheduler retry or the mod menu) try again.
+    if (number !== null && (await getDailyPuzzleCounter()) === number) {
+      await redis.incrBy(KEYS.DAILY_COUNTER, -1);
+    }
     await redis.del(LOCK_KEY(date));
     throw err;
   }

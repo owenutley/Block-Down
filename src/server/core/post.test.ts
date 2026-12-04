@@ -72,6 +72,51 @@ test('a failed post releases the lock so the next attempt can post', async () =>
   expect(retry.created).toBe(true);
 });
 
+test('a failed post gives back its puzzle number', async () => {
+  mockReddit();
+  const date = '2030-01-11';
+  await seedReady(date);
+  vi.spyOn(reddit, 'submitCustomPost').mockRejectedValueOnce(new Error('reddit down'));
+  await expect(createDailyPost(date)).rejects.toThrow('reddit down');
+  expect(await redis.get(KEYS.DAILY_COUNTER)).toBe('0');
+  const retry = await createDailyPost(date);
+  expect(retry.number).toBe(1);
+});
+
+test('a failed approve still links the post, so a retry does not post again', async () => {
+  const { submitPost } = mockReddit();
+  const date = '2030-01-12';
+  await seedReady(date);
+  vi.spyOn(reddit, 'approve').mockRejectedValueOnce(new Error('not allowed'));
+
+  const first = await createDailyPost(date);
+  const retry = await createDailyPost(date);
+
+  expect(first.created).toBe(true);
+  expect(retry.created).toBe(false);
+  expect(retry.postId).toBe(first.postId);
+  expect(submitPost).toHaveBeenCalledTimes(1);
+  expect((await getPuzzleForPost(first.postId ?? undefined)).kind).toBe('puzzle');
+});
+
+test('a post that cannot be linked keeps the lock, so a retry does not post again', async () => {
+  const { submitPost } = mockReddit();
+  const date = '2030-01-13';
+  await seedReady(date);
+  const realSet = redis.set.bind(redis);
+  const setSpy = vi.spyOn(redis, 'set').mockImplementation(async (key, value, opts) => {
+    if (key === KEYS.DATE_POST(date)) throw new Error('redis down');
+    return realSet(key, value, opts);
+  });
+
+  await expect(createDailyPost(date)).rejects.toThrow('redis down');
+  setSpy.mockRestore();
+  const retry = await createDailyPost(date);
+
+  expect(retry.created).toBe(false);
+  expect(submitPost).toHaveBeenCalledTimes(1);
+});
+
 test('a daily gets a puzzle even with nothing pre-generated', async () => {
   mockReddit();
   const date = '2030-01-07'; // Monday: 6/10, par 7
