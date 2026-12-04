@@ -155,10 +155,14 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outl
 }
 .btn:hover { border-color: #3a4c7c; }
 .btn:disabled { opacity: 0.4; cursor: default; }
+/* Button roles: .primary (cyan) is the one main action on a screen; .gold is only for rewards and
+   sharing a result; plain .btn is everything else, including actions that cost the player something. */
 .btn.primary { background: var(--blue); color: #05202e; border-color: transparent; }
 .btn.gold { background: var(--yellow); color: #2a1d00; border-color: transparent; }
 .icon-btn { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); display: grid; place-items: center; font-size: 18px; }
 .icon-btn svg { width: 20px; height: 20px; }
+.streak { display: inline-flex; align-items: center; gap: 3px; color: var(--yellow); font-weight: 700; white-space: nowrap; }
+.streak svg { width: 1em; height: 1em; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: #ffffff10; border: 1px solid #ffffff1a; font-size: 13px; font-weight: 700; color: var(--mute); white-space: nowrap; }
 .stars { color: var(--yellow); letter-spacing: 3px; text-shadow: 0 0 14px #ffc23d88; }
 .muted { color: var(--mute); }

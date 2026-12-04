@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { SpaceBoard, type BoardCube, type BoardGhost } from '../components/SpaceBoard';
 import { LegacyBadge } from '../components/LegacyBadge';
+import { Icon } from '../components/Icons';
 import { trpc } from '../trpc';
 import { formatTime } from './format';
 
@@ -16,7 +17,7 @@ export const Modal = ({ title, onClose, children }: { title: string; onClose: ()
         <div className="modal-head">
           <h2>{title}</h2>
           <button className="icon-btn" onClick={onClose} aria-label="Close" autoFocus>
-            ✕
+            <Icon name="close" />
           </button>
         </div>
         {children}

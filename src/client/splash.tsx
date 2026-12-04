@@ -6,6 +6,7 @@ import { trpc } from './trpc';
 import { SpaceBoard, type BoardCube } from './components/SpaceBoard';
 import { openGame, openPost } from './utils/navigation';
 import { starText } from './game/format';
+import { Streak } from './components/Icons';
 
 type Summary = Awaited<ReturnType<typeof trpc.daily.summary.query>>;
 
@@ -95,7 +96,12 @@ export const Splash = () => {
           {ok.result
             ? `You: ${ok.result.launches} launches ${ok.result.revealed ? '(with help)' : starText(ok.result.stars)}`
             : `${ok.cubes} fuel cells · ${ok.solves} solved so far`}
-          {ok.streak > 0 ? ` · 🔥 ${ok.streak}` : ''}
+          {ok.streak > 0 && (
+            <>
+              {' · '}
+              <Streak days={ok.streak} />
+            </>
+          )}
         </p>
       )}
       {summary?.status === 'retired' && <p className="line">This puzzle used the old rules and is retired.</p>}

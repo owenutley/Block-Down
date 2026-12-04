@@ -4,6 +4,7 @@ import type { LaunchDir, LaunchMove } from '../../shared/types';
 import { trpc } from '../trpc';
 import { SpaceBoard } from '../components/SpaceBoard';
 import { LegacyBadge } from '../components/LegacyBadge';
+import { Icon, Streak } from '../components/Icons';
 import { getMuted, setMuted, playWinMelody } from '../utils/audio';
 import { trackClientEvent } from '../utils/analytics';
 import { openPost } from '../utils/navigation';
@@ -235,17 +236,17 @@ const Game = ({ data }: { data: Ready }) => {
           <div className="right">
             {data.isModerator && (
               <button className="icon-btn" onClick={() => setModal('stats')} aria-label="Daily stats (moderators)">
-                📊
+                <Icon name="stats" />
               </button>
             )}
             <button className="icon-btn" onClick={() => setModal('howto')} aria-label="How to play">
-              ?
+              <Icon name="help" />
             </button>
             <button className="icon-btn" onClick={() => setModal('leaderboard')} aria-label="Leaderboard">
-              🏆
+              <Icon name="trophy" />
             </button>
             <button className="icon-btn" onClick={toggleMute} aria-label={muted ? 'Turn sound on' : 'Turn sound off'}>
-              {muted ? '🔇' : '🔊'}
+              <Icon name={muted ? 'soundOff' : 'soundOn'} />
             </button>
           </div>
         </header>
@@ -316,7 +317,7 @@ const Game = ({ data }: { data: Ready }) => {
                 Markers {markers ? 'on' : 'off'}
               </button>
               {play.status === 'solved' && hideWin && (
-                <button className="btn gold" onClick={() => setHideWin(false)}>
+                <button className="btn primary" onClick={() => setHideWin(false)}>
                   Result
                 </button>
               )}
@@ -325,7 +326,12 @@ const Game = ({ data }: { data: Ready }) => {
               </button>
             </div>
             <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-              {data.streak > 0 ? `🔥 ${data.streak}-day streak · ` : ''}Keys: arrows launch, Space switches cell, U undo, R restart.
+              {data.streak > 0 && (
+                <>
+                  <Streak days={data.streak} suffix="-day streak" /> ·{' '}
+                </>
+              )}
+              Keys: arrows launch, Space switches cell, U undo, R restart.
             </p>
           </div>
         </div>
@@ -336,7 +342,7 @@ const Game = ({ data }: { data: Ready }) => {
           <div className="modal win-card" role="dialog" aria-modal="true" aria-label="Puzzle solved">
             <div className="modal-head" style={{ justifyContent: 'flex-end', marginBottom: -36 }}>
               <button className="icon-btn" onClick={() => setHideWin(true)} aria-label="Close and view the board">
-                ✕
+                <Icon name="close" />
               </button>
             </div>
             <h2>{revealed && !alreadySolved ? 'Solved with help' : 'Docked!'}</h2>
@@ -348,7 +354,11 @@ const Game = ({ data }: { data: Ready }) => {
               {result?.seconds ? ` · ${formatTime(result.seconds)}` : ''}
             </p>
             {result?.rank && <p>Rank #{result.rank} today</p>}
-            {result && result.streak > 0 && <p>🔥 {result.streak}-day streak</p>}
+            {result && result.streak > 0 && (
+              <p>
+                <Streak days={result.streak} suffix="-day streak" />
+              </p>
+            )}
             {result && !result.isNew && <p>Replays aren’t ranked. Your first solve stands.</p>}
             {ranked && sharing !== 'done' && (
               <textarea placeholder="Add a note to your score comment (optional)" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
@@ -381,11 +391,11 @@ const Game = ({ data }: { data: Ready }) => {
         <Modal title="Show the solution?" onClose={closeModal}>
           <p style={{ margin: 0 }}>You haven’t solved this one yet. Seeing the solution first takes you off today’s leaderboard.</p>
           <div className="controls">
-            <button className="btn gold" onClick={reveal}>
-              Show it
-            </button>
-            <button className="btn" onClick={closeModal}>
+            <button className="btn primary" onClick={closeModal}>
               Keep trying
+            </button>
+            <button className="btn" onClick={reveal}>
+              Show it
             </button>
           </div>
         </Modal>
