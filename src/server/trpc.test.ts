@@ -21,12 +21,12 @@ test('a verified first solve is ranked with server-measured time; replays are no
   await markRunStart(p.id, 'alice', Date.now() - 42_000);
 
   const first = await caller().puzzle.complete({ puzzleId: p.id, moves: p.solution });
-  expect(first).toMatchObject({ launches: p.par, stars: 3, isNew: true, ranked: true, rank: 1 });
+  expect(first).toMatchObject({ launches: p.par, stars: 3, isNew: true, ranked: true, rank: 1, rankedCount: 1, first: null });
   expect(first.seconds).toBeGreaterThanOrEqual(42);
   expect(first.seconds).toBeLessThan(50);
 
   const again = await caller().puzzle.complete({ puzzleId: p.id, moves: p.solution });
-  expect(again).toMatchObject({ isNew: false, ranked: true });
+  expect(again).toMatchObject({ isNew: false, ranked: true, first: { launches: p.par, seconds: first.seconds, stars: 3 } });
   expect((await getPlayerEntry(p.id, 'alice'))?.seconds).toBe(first.seconds);
 });
 

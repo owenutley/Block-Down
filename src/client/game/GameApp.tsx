@@ -10,7 +10,7 @@ import { trackClientEvent } from '../utils/analytics';
 import { openPost } from '../utils/navigation';
 import { useLaunchPlay } from './useLaunchPlay';
 import { HowToModal, LeaderboardModal, Modal, StatsModal } from './Modals';
-import { formatTime, starText } from './format';
+import { formatCountdown, formatTime, msUntilNextDaily, parLine, starText } from './format';
 import { getLegacyRank } from '../../shared/legacyAward';
 
 type OpenData = Awaited<ReturnType<typeof trpc.puzzle.open.mutate>>;
@@ -89,6 +89,25 @@ export const GameApp = () => {
   return <Game key={data.puzzle.id} data={data} />;
 };
 
+/** What a replay shows: the first solve is the one that counts. */
+const replayLine = (result: Completion): string => {
+  if (result.seconds === null) return 'Log in to Reddit to rank your solves.';
+  if (!result.first) return 'Replays aren’t ranked. Your first solve stands.';
+  const time = formatTime(result.first.seconds);
+  return `Replays aren’t ranked. Your first solve: ${result.first.launches} launches${time === '–' ? '' : ` in ${time}`}.`;
+};
+
+/** Countdown to the next daily (UTC midnight), on the server's clock. */
+const NextDaily = ({ clockOffset }: { clockOffset: number }) => {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const ms = msUntilNextDaily(now + clockOffset);
+  return <p className="next-daily">Next daily in {formatCountdown(ms)}</p>;
+};
+
 const Game = ({ data }: { data: Ready }) => {
   const { puzzle } = data;
   const [receivedAt] = useState(() => Date.now());
@@ -100,6 +119,7 @@ const Game = ({ data }: { data: Ready }) => {
   const [modal, setModal] = useState<'howto' | 'leaderboard' | 'reveal' | 'stats' | null>(store.get('bd_seen_howto') ? null : 'howto');
   const [legacyBanner, setLegacyBanner] = useState(data.announceLegacyAward && Boolean(data.legacyAward));
   const [note, setNote] = useState('');
+  const [noteOpen, setNoteOpen] = useState(false);
   const [sharing, setSharing] = useState<'idle' | 'busy' | 'done'>('idle');
   const [subscribed, setSubscribed] = useState(true);
   const [now, setNow] = useState(() => Date.now());
@@ -217,6 +237,7 @@ const Game = ({ data }: { data: Ready }) => {
   const legacy = data.legacyAward ? getLegacyRank(data.legacyAward.rank) : null;
   const alreadySolved = Boolean(data.result);
   const ranked = result?.ranked ?? data.result?.ranked ?? false;
+  const canShare = Boolean(result) && (ranked || revealed) && sharing !== 'done';
 
   return (
     <div className="game">
@@ -340,31 +361,42 @@ const Game = ({ data }: { data: Ready }) => {
       {play.status === 'solved' && !modal && !hideWin && (
         <div className="modal-back">
           <div className="modal win-card" role="dialog" aria-modal="true" aria-label="Puzzle solved">
-            <div className="modal-head" style={{ justifyContent: 'flex-end', marginBottom: -36 }}>
-              <button className="icon-btn" onClick={() => setHideWin(true)} aria-label="Close and view the board">
-                <Icon name="close" />
-              </button>
-            </div>
+            <button className="icon-btn win-close" onClick={() => setHideWin(true)} aria-label="Close and view the board">
+              <Icon name="close" />
+            </button>
             <h2>{revealed && !alreadySolved ? 'Solved with help' : 'Docked!'}</h2>
             <div className="stars" aria-label={`${result?.stars ?? 0} stars`}>
               {result ? starText(result.stars) : '···'}
             </div>
-            <p>
+            <p className="win-main">
               {play.launches} launches · par {puzzle.par}
-              {result?.seconds ? ` · ${formatTime(result.seconds)}` : ''}
+              {result?.isNew && result.seconds ? ` · ${formatTime(result.seconds)}` : ''}
             </p>
-            {result?.rank && <p>Rank #{result.rank} today</p>}
+            <p>{result?.revealed ? 'Solved with the solution shown, so it earns 1 star.' : parLine(play.launches, puzzle.par)}</p>
+            {result?.rank && (
+              <p>
+                Rank <b>#{result.rank}</b>
+                {result.rankedCount ? ` of ${result.rankedCount}` : ''}
+                {data.isToday ? ' today' : ''}
+              </p>
+            )}
             {result && result.streak > 0 && (
               <p>
                 <Streak days={result.streak} suffix="-day streak" />
               </p>
             )}
-            {result && !result.isNew && <p>Replays aren’t ranked. Your first solve stands.</p>}
-            {ranked && sharing !== 'done' && (
-              <textarea placeholder="Add a note to your score comment (optional)" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
+            {result && !result.isNew && <p>{replayLine(result)}</p>}
+            {canShare && noteOpen && (
+              <textarea
+                placeholder="Your note goes above your score in the comment"
+                value={note}
+                maxLength={500}
+                autoFocus
+                onChange={(e) => setNote(e.target.value)}
+              />
             )}
             <div className="row">
-              {(ranked || revealed) && result && sharing !== 'done' && (
+              {canShare && (
                 <button className="btn gold" onClick={share} disabled={sharing === 'busy'}>
                   {sharing === 'busy' ? 'Posting…' : 'Share score'}
                 </button>
@@ -376,11 +408,17 @@ const Game = ({ data }: { data: Ready }) => {
                 Play again
               </button>
             </div>
+            {canShare && !noteOpen && (
+              <button className="link-btn" onClick={() => setNoteOpen(true)}>
+                Add a note to your score
+              </button>
+            )}
             {!subscribed && (
               <button className="btn primary" onClick={subscribe}>
                 Join for tomorrow’s puzzle
               </button>
             )}
+            <NextDaily clockOffset={data.serverNow - receivedAt} />
           </div>
         </div>
       )}

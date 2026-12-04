@@ -161,7 +161,7 @@ export const appRouter = t.router({
         const stars = calculateStars(launches, puzzle.par);
         const username = await reddit.getCurrentUsername();
         if (!username) {
-          return { launches, par: puzzle.par, stars, seconds: null, isNew: false, ranked: false, rank: null, streak: 0, revealed: false };
+          return { launches, par: puzzle.par, stars, seconds: null, isNew: false, ranked: false, rank: null, rankedCount: null, first: null, streak: 0, revealed: false };
         }
 
         const previous = await getResult(puzzle.id, username);
@@ -198,7 +198,9 @@ export const appRouter = t.router({
         }
         if (!revealed) await recordPuzzleStars(username, puzzle.id, stars);
         await refreshUserTTL(username);
-        const entry = ranked ? await getPlayerEntry(puzzle.id, username) : null;
+        const [entry, rankedCount] = ranked
+          ? await Promise.all([getPlayerEntry(puzzle.id, username), getRankedCount(puzzle.id)])
+          : [null, null];
         return {
           launches,
           par: puzzle.par,
@@ -207,6 +209,9 @@ export const appRouter = t.router({
           isNew,
           ranked,
           rank: entry?.rank ?? null,
+          rankedCount,
+          /** On a replay: the first finished run, which is the one that counts. */
+          first: previous ? { launches: previous.launches, seconds: previous.seconds, stars: previous.stars } : null,
           streak,
           revealed,
         };
