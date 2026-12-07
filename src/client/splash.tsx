@@ -131,9 +131,7 @@ export const Splash = () => {
         {ok ? (
           <>
             <span className="chip">Daily #{ok.number}</span>
-            <span className="chip">
-              {ok.difficulty10}/10 · {ok.label}
-            </span>
+            <span className="chip">{ok.label}</span>
             <span className="chip">par {ok.par}</span>
           </>
         ) : (
@@ -170,7 +168,7 @@ export const Splash = () => {
         // Always enabled: opening the game doesn't need the summary, and the game view handles its own
         // loading and errors. The summary only adds detail to this page.
         <button className="btn primary cta" onClick={(e) => openGame(e)}>
-          {ok?.result ? 'Play again' : ok && !ok.isToday ? 'Play this puzzle' : 'Launch'}
+          {ok?.result ? 'Play again' : ok && !ok.isToday ? 'Play this puzzle' : 'Play today’s daily'}
         </button>
       )}
     </main>

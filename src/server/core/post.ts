@@ -54,7 +54,7 @@ export const createDailyPost = async (date = utcDate()): Promise<DailyPostResult
     number = await redis.incrBy(KEYS.DAILY_COUNTER, 1);
     const shareImageUrl = await getOrUploadShareImageUrl();
     const post = await reddit.submitCustomPost({
-      title: `Daily Puzzle #${number} · ${puzzle.difficulty10}/10 ${level.label}`,
+      title: `Daily Puzzle #${number} · ${level.label}`,
       styles: shareImageUrl ? { shareImageUrl } : undefined,
     });
     postId = post.id;

@@ -248,9 +248,7 @@ const Game = ({ data }: { data: Ready }) => {
         <header className="topbar">
           <div className="left">
             <h1>Daily #{data.number}</h1>
-            <span className="chip">
-              {puzzle.difficulty10}/10 · {data.label}
-            </span>
+            <span className="chip">{data.label}</span>
             {data.legacyAward && (
               <span className="chip" title={legacy?.title}>
                 <LegacyBadge rank={data.legacyAward.rank} whisps={data.legacyAward.whisps} /> {legacy?.title}
