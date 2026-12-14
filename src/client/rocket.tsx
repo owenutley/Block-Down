@@ -8,7 +8,7 @@ import { LaunchScene } from './components/LaunchScene';
 import { Asteroid } from './components/AsteroidSprite';
 import { PlanetSprite } from './components/PlanetSprite';
 import { Gold } from './components/Icons';
-import { openGame, openPost } from './utils/navigation';
+import { consumeVoteTabFlag, openGame, openPost } from './utils/navigation';
 import { formatCountdown } from './game/format';
 
 type RocketData = Awaited<ReturnType<typeof trpc.rocket.status.query>>;
@@ -32,7 +32,7 @@ export const RocketPage = () => {
   const [data, setData] = useState<RocketData | null>(null);
   const [failed, setFailed] = useState(false);
   const [clockOffset, setClockOffset] = useState(0);
-  const [tab, setTab] = useState<Tab>('mission');
+  const [tab, setTab] = useState<Tab>(() => (consumeVoteTabFlag() ? 'vote' : 'mission'));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [amount, setAmount] = useState(1);
   const [voting, setVoting] = useState(false);
@@ -93,6 +93,7 @@ export const RocketPage = () => {
   }
 
   const hasVote = vote.options.length > 0;
+  const activeTab: Tab = hasVote ? tab : 'mission';
   const maxOptionGold = vote.options.reduce((m, o) => Math.max(m, o.gold), 0);
   // The leader by gold, ties to the one listed first (the same rule the server uses at launch).
   const leader = maxOptionGold > 0 ? vote.options.find((o) => o.gold === maxOptionGold) : undefined;
@@ -143,7 +144,7 @@ export const RocketPage = () => {
         </div>
       )}
 
-      {tab === 'mission' ? (
+      {activeTab === 'mission' ? (
         <>
           <span className="chip">
             {status.launched ? 'Launched' : status.full && status.launchAt ? <Countdown to={status.launchAt} clockOffset={clockOffset} /> : 'Fuel the rocket'}

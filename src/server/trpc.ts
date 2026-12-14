@@ -22,9 +22,9 @@ import { getUserStreak, recordDailyStreak, recordDistinctStats, recordPuzzleStar
 import { getLegacyAwardForPlayer, getLegacyAwardsFor } from './core/legacy';
 import { recordAnalyticsEvent } from './core/analytics';
 import { SCORES_COMMENT_KEY } from './core/post';
-import { getDailyStats, getTotals, recordOpen, recordSolve } from './core/stats';
+import { getDailyStats, getStartedCount, getTotals, recordOpen, recordSolve } from './core/stats';
 import { isModeratorCached } from './dev';
-import { addFuel, getMissionStatus, getRocketPostKind, type MissionStatus } from './core/rocket';
+import { addFuel, getMissionStatus, getRocketPostKind, ROCKET_KEYS, type MissionStatus } from './core/rocket';
 import { earnGold, getGold, getVoteView, goldArea, oreDeposits, spendGold, type GoldBalance } from './core/missionVote';
 
 const t = initTRPC.context<Context>().create({ transformer });
@@ -89,8 +89,9 @@ export const appRouter = t.router({
         return { status: lookup.kind, latestPostId: await getLatestDailyPostId() } as const;
       }
       const { puzzle, number } = lookup;
-      const [solves, result, streak] = await Promise.all([
+      const [solves, started, result, streak] = await Promise.all([
         getSolveCount(puzzle.id),
+        getStartedCount(puzzle.id),
         getResult(puzzle.id, username),
         username ? getUserStreak(username) : null,
       ]);
@@ -102,6 +103,7 @@ export const appRouter = t.router({
         par: puzzle.par,
         cubes: puzzle.blocks.length,
         solves,
+        started,
         isToday: puzzle.date === utcDate(),
         result,
         streak: streak?.currentStreak ?? 0,
@@ -130,12 +132,13 @@ export const appRouter = t.router({
       const now = Date.now();
       const run = username && !result ? await markRunStart(puzzle.id, username, now) : { startedAt: now, first: false };
       const startedAt = run.startedAt;
-      const [streak, legacy, revealed, isModerator, rocket] = await Promise.all([
+      const [streak, legacy, revealed, isModerator, rocket, rocketStatusPostId] = await Promise.all([
         username ? getUserStreak(username) : null,
         username ? getLegacyAwardForPlayer(username) : { award: null, announce: false },
         username ? redis.get(REVEALED_KEY(puzzle.id, username)) : null,
         isModeratorCached(username),
         getMissionStatus(),
+        redis.get(ROCKET_KEYS.STATUS_POST),
         recordOpen(puzzle.id, run.first),
       ]);
       const gold = await getGold(goldArea(rocket), username);
@@ -155,6 +158,7 @@ export const appRouter = t.router({
         announceLegacyAward: legacy.announce,
         isModerator,
         rocket,
+        rocketStatusPostId: rocketStatusPostId ?? null,
         gold,
       } as const;
     }),

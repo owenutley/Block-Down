@@ -7,7 +7,6 @@ import { SpaceBoard, type BoardCube } from './components/SpaceBoard';
 import { boardFromPuzzle, cellsFromPuzzle, launch, toPosition } from '../shared/launchRules';
 import { DEMO } from '../shared/demoPuzzle';
 import { openGame, openPost } from './utils/navigation';
-import { starText } from './game/format';
 import { Streak } from './components/Icons';
 
 type Summary = Awaited<ReturnType<typeof trpc.daily.summary.query>>;
@@ -143,9 +142,7 @@ export const Splash = () => {
       </div>
       {ok && (
         <p className="line">
-          {ok.result
-            ? `You: ${ok.result.launches} launches ${ok.result.revealed ? '(with help)' : starText(ok.result.stars)}`
-            : `${ok.cubes} blocks · ${ok.solves} solved so far`}
+          {`${ok.solves.toLocaleString()} / ${Math.max(ok.solves, ok.started).toLocaleString()} solved`}
           {ok.streak > 0 && (
             <>
               {' · '}

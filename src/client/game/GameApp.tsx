@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { showToast } from '@devvit/web/client';
-import type { LaunchDir, LaunchMove } from '../../shared/types';
+import type { LaunchDir, LaunchMove, Position } from '../../shared/types';
 import { trpc } from '../trpc';
 import { SpaceBoard } from '../components/SpaceBoard';
 import { LegacyBadge } from '../components/LegacyBadge';
@@ -9,7 +9,7 @@ import { Rocket } from '../components/RocketSprite';
 import { FuelPanel } from './FuelPanel';
 import { getMuted, setMuted, playSystemsOnline } from '../utils/audio';
 import { trackClientEvent } from '../utils/analytics';
-import { openPost } from '../utils/navigation';
+import { openMissionVote, openPost } from '../utils/navigation';
 import { useLaunchPlay } from './useLaunchPlay';
 import { HowToModal, LeaderboardModal, Modal, StatsModal } from './Modals';
 import { formatCountdown, formatTime, msUntilNextDaily, starText } from './format';
@@ -154,7 +154,7 @@ const Game = ({ data }: { data: Ready }) => {
   const shownTime = data.result ? data.result.seconds : result?.seconds ?? elapsed;
 
   const act = useCallback((m: string | null) => m && setHint(m), []);
-  const launch = useCallback((dir: LaunchDir) => act(play.launchDir(dir)), [act, play]);
+  const launch = useCallback((dir: LaunchDir, startCell?: Position) => act(play.launchDir(dir, startCell)), [act, play]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -404,6 +404,14 @@ const Game = ({ data }: { data: Ready }) => {
               )}
               <button className="btn" onClick={() => setModal('leaderboard')}>
                 Leaderboard
+              </button>
+              <button
+                className="btn"
+                onClick={(e) => {
+                  if (!openMissionVote(e, data.rocketStatusPostId)) showToast('Mission post isn’t up yet.');
+                }}
+              >
+                Vote on mission
               </button>
               <button className="btn" onClick={restart}>
                 Play again

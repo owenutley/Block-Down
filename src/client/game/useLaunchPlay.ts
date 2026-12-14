@@ -49,7 +49,7 @@ export const useLaunchPlay = (
   const [robotMs, setRobotMs] = useState(0);
   const [drift, setDrift] = useState<{ cube: number; to: Position } | null>(null);
   const busy = useRef(false);
-  const queued = useRef<LaunchDir | null>(null);
+  const queued = useRef<{ dir: LaunchDir; startCell?: Position | undefined } | null>(null);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   // Latest values for timer and event callbacks (synced after each render).
   const state = useRef({ cells, moves, selected, status, history });
@@ -94,35 +94,42 @@ export const useLaunchPlay = (
     return select((s + 1) % c.length);
   }, [select]);
 
-  const launchDirRef = useRef<(dir: LaunchDir) => string | null>(() => null);
+  const launchDirRef = useRef<(dir: LaunchDir, startCell?: Position) => string | null>(() => null);
 
-  /** Launch the selected cell. Returns a message for the player when nothing happens. */
+  /** Launch the selected cell, or the cell under `startCell` when swiping directly on a block. */
   const launchDir = useCallback(
-    (dir: LaunchDir): string | null => {
+    (dir: LaunchDir, startCell?: Position): string | null => {
       const { cells: c, moves: m, selected: s, status: st } = state.current;
       if (st !== 'playing') return null;
       if (busy.current) {
-        queued.current = dir; // queue one input during a slide instead of dropping it
+        queued.current = { dir, startCell }; // queue one input during a slide instead of dropping it
         return null;
       }
-      if (s < 0) return 'Tap a block first.';
-      const move: LaunchMove = { block: s, dir };
+      const hit = startCell ? c.indexOf(startCell.y * board.width + startCell.x) : -1;
+      const target = hit >= 0 ? hit : s;
+      if (target < 0) return 'Tap a block first.';
+      if (target !== s) {
+        setSelected(target);
+        state.current.selected = target;
+      }
+      const move: LaunchMove = { block: target, dir };
       const r = launch(board, c, move);
       if (r.kind === 'stuck') {
+        if (target !== s) setRobotMs(220);
         playStuck();
         return "Something's right there: that block can't move that way.";
       }
       handlersRef.current.onLaunch?.();
       // Launching a docked block back out releases the port's clamps first.
-      if (c[s] === board.targets[s]) playUndock();
+      if (c[target] === board.targets[target]) playUndock();
       if (r.kind === 'flewOff') {
-        const from = toPosition(c[s]!, board.width);
+        const from = toPosition(c[target]!, board.width);
         const d = DIRS.indexOf(dir);
         busy.current = true;
         queued.current = null;
         setSlideMs(DRIFT_MS);
         setRobotMs(DRIFT_MS);
-        setDrift({ cube: s, to: { x: from.x + DX[d]! * (board.width + 4), y: from.y + DY[d]! * (board.height + 4) } });
+        setDrift({ cube: target, to: { x: from.x + DX[d]! * (board.width + 4), y: from.y + DY[d]! * (board.height + 4) } });
         setMoves([...m, move]);
         playThrust(DRIFT_MS * 0.5);
         later(DRIFT_MS * 0.4, playLost);
@@ -149,7 +156,7 @@ export const useLaunchPlay = (
         busy.current = false;
         setSlideMs(0);
         // Caught by its own port: the docking clamps. Otherwise it hit an asteroid or a block.
-        if (r.to === board.targets[s]) playDock(r.cells.filter((cell, i) => cell === board.targets[i]).length - 1);
+        if (r.to === board.targets[target]) playDock(r.cells.filter((cell, i) => cell === board.targets[i]).length - 1);
         else playImpact();
         if (isSolved(board, r.cells)) {
           setStatus('solved');
@@ -158,7 +165,7 @@ export const useLaunchPlay = (
         }
         const q = queued.current;
         queued.current = null;
-        if (q) launchDirRef.current(q);
+        if (q) launchDirRef.current(q.dir, q.startCell);
       });
       return null;
     },

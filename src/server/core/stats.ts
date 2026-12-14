@@ -61,6 +61,10 @@ export type DailyStatsRow = {
 
 const num = (v: string | undefined) => parseInt(v ?? '0', 10) || 0;
 
+/** Number of distinct signed-in players who have started this puzzle. */
+export const getStartedCount = async (puzzleId: string): Promise<number> =>
+  num((await redis.hGet(DAY_KEY(puzzleId), 'players')) ?? undefined);
+
 /** Stats for the last `days` dailies (launch rules only), newest first. */
 export const getDailyStats = async (days = 14, today = utcDate()): Promise<DailyStatsRow[]> => {
   const todayMs = Date.parse(`${today}T00:00:00Z`);

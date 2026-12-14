@@ -26,18 +26,173 @@ export type SpaceBoardProps = {
   robot: { x: number; y: number; riding: boolean; drifting?: boolean | undefined; moveMs?: number | undefined; thrusting?: boolean | undefined; hidden?: boolean | undefined };
   ghosts?: readonly BoardGhost[] | undefined;
   onCellTap?: ((x: number, y: number) => void) | undefined;
-  onSwipe?: ((dir: LaunchDir) => void) | undefined;
+  onSwipe?: ((dir: LaunchDir, startCell?: Position) => void) | undefined;
   label?: string | undefined;
   className?: string | undefined;
 };
 
 const ARROW: Record<LaunchDir, string> = { Up: '▲', Down: '▼', Left: '◀', Right: '▶' };
-const ROCK_SHAPES = [
-  '46% 54% 42% 58% / 52% 44% 56% 48%',
-  '58% 42% 55% 45% / 45% 57% 43% 55%',
-  '40% 60% 50% 50% / 60% 40% 60% 40%',
-  '52% 48% 61% 39% / 41% 52% 48% 59%',
+
+/** Same rock palette as AsteroidSprite so board obstacles and the rocket perch match. */
+const ROCK_PALETTE: Record<string, string> = {
+  H: '#c2b5a6',
+  L: '#a89a8c',
+  M: '#6e6258',
+  D: '#3d342e',
+  C: '#2c241f',
+};
+
+const ROCK_VARIANTS: readonly (readonly string[])[] = [
+  [
+    '.....HHHHHH.....',
+    '...HHLLLLLLHH...',
+    '..HLLLMMMMLLLH..',
+    '.HLLMMCCMMMLLMD.',
+    '.LLMMCCCCMMMMLD.',
+    'HLLMMMCCMMMMMMDD',
+    'LLMMMMMMMMMMMMDD',
+    'LMMMMMDDMMMMCCMD',
+    'LMMMMDDDMMMMCCMD',
+    'MMMMDDDDMMMMMMDD',
+    '.MMMDDDDDDDDDDD.',
+    '.MMDDDCCDDDDDDD.',
+    '..DDDDCCDDDDDD..',
+    '...DDDDDDDDDD...',
+    '.....DDDDDD.....',
+    '................',
+  ],
+  [
+    '....HHHHHHH.....',
+    '..HHLLLLLLLMH...',
+    '.HLLLLMMMMMMMD..',
+    '.LLMMCCMMMMMMMD.',
+    'HLLMMCCMMMMMMMMD',
+    'LLMMMMMMMMCCMMMD',
+    'LMMMMMDDMMCCMMMD',
+    'LMMMMDDDMMMMMMDD',
+    'MMMMDDDDMMMMMMMD',
+    'MMMCCDDDDDMMMMDD',
+    'MMCCCCDDDDDDDDD.',
+    '.MMCCDDDDDDDDDD.',
+    '..DDDDDDDDDDDD..',
+    '...DDDDDDDDDD...',
+    '.....DDDDDD.....',
+    '................',
+  ],
+  [
+    '......HHHHH.....',
+    '...HHHLLLLLLH...',
+    '..HLLLMMMMMLLH..',
+    '.HLLMMMMMMMMMLD.',
+    '.LLMMCCMMMMMMLMD',
+    'HLLMMCCMMMMMMMDD',
+    'LLMMMMMMCCMMMMDD',
+    'LMMMMMMMCCMMMMDD',
+    'LMMMDDMMMMMMMDDD',
+    'MMMMDDDMMCCMMDDD',
+    '.MMDDDDMMCCDDDD.',
+    '.MDDDDDDDDDDDDD.',
+    '..DDDDDDDDDDDD..',
+    '....DDDDDDDDD...',
+    '......DDDDD.....',
+    '................',
+  ],
+  [
+    '...HHHHHH.......',
+    '..HLLLLLLHHH....',
+    '.HLLMMMMLLLLH...',
+    '.LLMMMMCCMMMLD..',
+    'HLLMMMMCCMMMMMD.',
+    'LLMMMMMMMMMMMMDD',
+    'LMMCCMMMMMDDMMDD',
+    'LMMCCMMMMDDDMMDD',
+    'MMMMMMMMDDDDMMDD',
+    '.MMMMMDDDDCCMMDD',
+    '.MMMDDDDDDCCDDD.',
+    '..DDDDDDDDDDDD..',
+    '...DDDDDDDDDD...',
+    '....DDDDDDDD....',
+    '......DDDD......',
+    '................',
+  ],
 ];
+
+type PixelRun = { x: number; y: number; w: number; fill: string };
+
+const compileRuns = (rows: readonly string[], palette: Record<string, string>): PixelRun[] =>
+  rows.flatMap((row, y) => {
+    const runs: PixelRun[] = [];
+    let x = 0;
+    while (x < row.length) {
+      const ch = row[x] ?? '.';
+      let end = x + 1;
+      while (end < row.length && row[end] === ch) end++;
+      const fill = palette[ch];
+      if (fill) runs.push({ x, y, w: end - x, fill });
+      x = end;
+    }
+    return runs;
+  });
+
+const ROCK_RUNS = ROCK_VARIANTS.map((rows) => compileRuns(rows, ROCK_PALETTE));
+
+/** Pixel-art asteroid obstacle (16x16, 4 variants). */
+const RockSprite = memo(({ variant }: { variant: number }) => (
+  <svg viewBox="0 0 16 16" shapeRendering="crispEdges" aria-hidden="true">
+    {ROCK_RUNS[variant]!.map((r) => (
+      <rect key={`${r.x}-${r.y}`} x={r.x} y={r.y} width={r.w} height={1} fill={r.fill} />
+    ))}
+  </svg>
+));
+RockSprite.displayName = 'RockSprite';
+
+/** Pixel-art fuel canister (16x16), using currentColor for the glowing core. */
+const CubeSprite = memo(() => (
+  <svg viewBox="0 0 16 16" shapeRendering="crispEdges" aria-hidden="true">
+    {/* outer metallic casing */}
+    <rect x="3" y="1" width="10" height="1" fill="#e9eef5" />
+    <rect x="2" y="2" width="12" height="12" fill="#cfd8e3" />
+    <rect x="3" y="14" width="10" height="1" fill="#6d7d8f" />
+    {/* right/bottom metallic shading */}
+    <rect x="12" y="2" width="2" height="12" fill="#8fa0b3" />
+    <rect x="2" y="13" width="12" height="1" fill="#8fa0b3" />
+    {/* top and bottom end-cap bands */}
+    <rect x="4" y="2" width="8" height="1" fill="#3a4a66" />
+    <rect x="4" y="13" width="8" height="1" fill="#3a4a66" />
+    {/* dark window recess */}
+    <rect x="4" y="4" width="8" height="8" fill="#0b1222" />
+    {/* glowing fuel core */}
+    <g className="sb-cube-core">
+      <rect x="5" y="5" width="6" height="6" fill="currentColor" />
+      <rect x="5" y="5" width="2" height="2" fill="#ffffff" fillOpacity="0.6" />
+      <rect x="5" y="10" width="6" height="1" fill="#000000" fillOpacity="0.25" />
+    </g>
+  </svg>
+));
+CubeSprite.displayName = 'CubeSprite';
+
+/** Pixel-art docking port socket (16x16) with 4 clamps that lock inward when docked. */
+const PortSprite = memo(() => (
+  <svg viewBox="0 0 16 16" shapeRendering="crispEdges" aria-hidden="true">
+    {/* socket bezel */}
+    <rect x="3" y="2" width="10" height="12" fill="#3a4a66" />
+    <rect x="2" y="3" width="12" height="10" fill="#3a4a66" />
+    <rect x="3" y="3" width="10" height="10" fill="#1c2740" />
+    <rect x="4" y="4" width="8" height="8" fill="#0b1222" />
+    {/* pulsing intake pad */}
+    <g className="sb-port-pad">
+      <rect x="5" y="5" width="6" height="6" fill="currentColor" fillOpacity="0.35" />
+      <rect x="6" y="6" width="4" height="4" fill="currentColor" fillOpacity="0.8" />
+      <rect x="7" y="7" width="2" height="2" fill="#ffffff" fillOpacity="0.65" />
+    </g>
+    {/* 4 clamps that slide inward on .is-docked */}
+    <rect className="n" x="6" y="0" width="4" height="2" fill="currentColor" />
+    <rect className="s" x="6" y="14" width="4" height="2" fill="currentColor" />
+    <rect className="w" x="0" y="6" width="2" height="4" fill="currentColor" />
+    <rect className="e" x="14" y="6" width="2" height="4" fill="currentColor" />
+  </svg>
+));
+PortSprite.displayName = 'PortSprite';
 
 /** The tug drone that latches onto fuel cells (pixel art, 16x16). The flame shows while thrusting. */
 export const RobotSprite = memo(() => (
@@ -67,7 +222,7 @@ RobotSprite.displayName = 'RobotSprite';
 export const SpaceBoard = memo((props: SpaceBoardProps) => {
   const { width: W, height: H, walls, targets, cubes, selected, robot, ghosts = [], onCellTap, onSwipe, label, className } = props;
   const boardRef = useRef<HTMLDivElement>(null);
-  const down = useRef<{ x: number; y: number } | null>(null);
+  const down = useRef<{ x: number; y: number; cell?: Position | undefined } | null>(null);
   const at = (x: number, y: number): CSSProperties => ({
     left: `${(x * 100) / W}%`,
     top: `${(y * 100) / H}%`,
@@ -75,8 +230,16 @@ export const SpaceBoard = memo((props: SpaceBoardProps) => {
     height: `${100 / H}%`,
   });
 
+  const cellAt = (clientX: number, clientY: number): Position | undefined => {
+    const r = boardRef.current?.getBoundingClientRect();
+    if (!r) return undefined;
+    const x = Math.floor(((clientX - r.left) / r.width) * W);
+    const y = Math.floor(((clientY - r.top) / r.height) * H);
+    return x >= 0 && y >= 0 && x < W && y < H ? { x, y } : undefined;
+  };
+
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    down.current = { x: e.clientX, y: e.clientY };
+    down.current = { x: e.clientX, y: e.clientY, cell: cellAt(e.clientX, e.clientY) };
   };
   const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
     const start = down.current;
@@ -85,13 +248,11 @@ export const SpaceBoard = memo((props: SpaceBoardProps) => {
     const dx = e.clientX - start.x;
     const dy = e.clientY - start.y;
     if (Math.hypot(dx, dy) > 24) {
-      onSwipe?.(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'Right' : 'Left') : dy > 0 ? 'Down' : 'Up');
+      onSwipe?.(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'Right' : 'Left') : dy > 0 ? 'Down' : 'Up', start.cell);
       return;
     }
-    const r = boardRef.current.getBoundingClientRect();
-    const x = Math.floor(((e.clientX - r.left) / r.width) * W);
-    const y = Math.floor(((e.clientY - r.top) / r.height) * H);
-    if (x >= 0 && y >= 0 && x < W && y < H) onCellTap?.(x, y);
+    const tapped = cellAt(e.clientX, e.clientY);
+    if (tapped) onCellTap?.(tapped.x, tapped.y);
   };
 
   const interactive = Boolean(onCellTap || onSwipe);
@@ -108,18 +269,14 @@ export const SpaceBoard = memo((props: SpaceBoardProps) => {
       <div className="sb-grid" style={{ backgroundSize: `${100 / W}% ${100 / H}%` }} />
       {walls.map((w) => (
         <div key={`r${w.x},${w.y}`} className="sb-cell sb-rock" style={at(w.x, w.y)}>
-          <div style={{ borderRadius: ROCK_SHAPES[(w.x * 7 + w.y * 3) % 4], transform: `rotate(${(w.x * 37 + w.y * 53) % 360}deg)` }} />
+          <RockSprite variant={(w.x * 7 + w.y * 3) % ROCK_RUNS.length} />
         </div>
       ))}
       {targets.map((t) => {
         const docked = cubes.some((c) => c.home && c.color === t.color && c.x === t.x && c.y === t.y);
         return (
           <div key={`t${t.color}`} className={`sb-cell sb-port c-${t.color}${docked ? ' is-docked' : ''}`} style={at(t.x, t.y)}>
-            <i />
-            <b className="n" />
-            <b className="e" />
-            <b className="s" />
-            <b className="w" />
+            <PortSprite />
           </div>
         );
       })}
@@ -136,9 +293,7 @@ export const SpaceBoard = memo((props: SpaceBoardProps) => {
             className={`sb-cell sb-cube c-${c.color}${i === selected ? ' is-sel' : ''}${c.home ? ' is-home' : ''}${c.driftTo ? ' is-lost' : ''}${c.hidden ? ' is-hidden' : ''}`}
             style={{ ...at(pos.x, pos.y), transitionDuration: `${c.slideMs ?? 0}ms` }}
           >
-            <div>
-              <i />
-            </div>
+            <CubeSprite />
           </div>
         );
       })}
