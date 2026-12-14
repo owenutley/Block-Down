@@ -120,30 +120,33 @@ export const RocketPage = () => {
   };
 
   return (
-    <main className="rocket-page">
-      <h1>MISSION {status.mission}</h1>
+    <main className={`rocket-page${hasVote ? ' is-tabbed' : ''}`}>
+      <div className="rocket-head">
+        <h1>MISSION {status.mission}</h1>
 
-      {hasVote && (
-        <div className="rocket-tabs" role="tablist" aria-label="Mission views">
-          <button
-            role="tab"
-            aria-selected={tab === 'mission'}
-            className={`rocket-tab ${tab === 'mission' ? 'is-active' : ''}`}
-            onClick={() => setTab('mission')}
-          >
-            Mission
-          </button>
-          <button
-            role="tab"
-            aria-selected={tab === 'vote'}
-            className={`rocket-tab ${tab === 'vote' ? 'is-active' : ''}`}
-            onClick={() => setTab('vote')}
-          >
-            Vote
-          </button>
-        </div>
-      )}
+        {hasVote && (
+          <div className="rocket-tabs" role="tablist" aria-label="Mission views">
+            <button
+              role="tab"
+              aria-selected={tab === 'mission'}
+              className={`rocket-tab ${tab === 'mission' ? 'is-active' : ''}`}
+              onClick={() => setTab('mission')}
+            >
+              Mission
+            </button>
+            <button
+              role="tab"
+              aria-selected={tab === 'vote'}
+              className={`rocket-tab ${tab === 'vote' ? 'is-active' : ''}`}
+              onClick={() => setTab('vote')}
+            >
+              Vote
+            </button>
+          </div>
+        )}
+      </div>
 
+      <div className="rocket-body">
       {activeTab === 'mission' ? (
         <>
           <span className="chip">
@@ -249,6 +252,7 @@ export const RocketPage = () => {
           {voteError && <p className="vote-msg">{voteError}</p>}
         </>
       )}
+      </div>
     </main>
   );
 };

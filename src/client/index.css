@@ -280,6 +280,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outl
 
 /* the pinned status post and the launch post */
 .rocket-page { height: 100%; display: grid; align-content: center; justify-items: center; gap: 10px; padding: 14px; text-align: center; overflow: hidden; }
+.rocket-page.is-tabbed { grid-template-rows: auto minmax(0, 1fr); align-content: start; overflow-y: auto; padding-top: 16px; }
+.rocket-head { display: grid; justify-items: center; gap: 10px; width: 100%; }
+.rocket-page.is-tabbed .rocket-head { position: sticky; top: 0; z-index: 10; padding-bottom: 4px; }
+.rocket-body { display: grid; align-content: center; justify-items: center; gap: 10px; width: 100%; min-height: 100%; }
 .rocket-page h1 { margin: 0; font: 700 clamp(28px, 8vw, 42px) / 1 var(--pixel); text-shadow: 0 0 24px #3fd8ff55; }
 .rocket-page > .rocket { height: min(38vh, 200px); width: auto; }
 /* The rocket standing on its asteroid. The rocket art's body is 2 of its 20 units right of center and
