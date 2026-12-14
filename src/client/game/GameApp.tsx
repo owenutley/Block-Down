@@ -9,9 +9,10 @@ import { Rocket } from '../components/RocketSprite';
 import { FuelPanel } from './FuelPanel';
 import { getMuted, setMuted, playSystemsOnline } from '../utils/audio';
 import { trackClientEvent } from '../utils/analytics';
-import { openMissionVote, openPost } from '../utils/navigation';
+import { consumeBuilderFlag, openMissionVote, openPost } from '../utils/navigation';
 import { useLaunchPlay } from './useLaunchPlay';
 import { HowToModal, LeaderboardModal, Modal, StatsModal } from './Modals';
+import { PuzzleBuilder } from './PuzzleBuilder';
 import { formatCountdown, formatTime, msUntilNextDaily, starText } from './format';
 import { getLegacyRank } from '../../shared/legacyAward';
 
@@ -121,6 +122,7 @@ const Game = ({ data }: { data: Ready }) => {
   const [subscribed, setSubscribed] = useState(true);
   const [now, setNow] = useState(() => Date.now());
   const [hideWin, setHideWin] = useState(false);
+  const [creating, setCreating] = useState(() => consumeBuilderFlag());
 
   const onSolved = useCallback(
     (moves: LaunchMove[]) => {
@@ -227,6 +229,7 @@ const Game = ({ data }: { data: Ready }) => {
     play.undo();
   };
 
+  const isCommunity = data.kind === 'community';
   const legacy = data.legacyAward ? getLegacyRank(data.legacyAward.rank) : null;
   const alreadySolved = Boolean(data.result);
   const ranked = result?.ranked ?? data.result?.ranked ?? false;
@@ -242,13 +245,17 @@ const Game = ({ data }: { data: Ready }) => {
         ? `Tank full. Mission ${data.rocket.mission} is ready for launch.`
         : 'You’ve fuelled the rocket today.';
 
+  if (creating) {
+    return <PuzzleBuilder onClose={() => setCreating(false)} loggedIn={Boolean(data.username)} />;
+  }
+
   return (
     <div className="game">
       <div className="game-inner">
         <header className="topbar">
           <div className="left">
-            <h1>Daily #{data.number}</h1>
-            <span className="chip">{data.label}</span>
+            <h1>{isCommunity ? (data.title ?? 'Community Puzzle') : `Daily #${data.number}`}</h1>
+            <span className="chip">{isCommunity ? (data.author ? `by u/${data.author}` : 'Community') : data.label}</span>
             {data.legacyAward && (
               <span className="chip" title={legacy?.title}>
                 <LegacyBadge rank={data.legacyAward.rank} whisps={data.legacyAward.whisps} /> {legacy?.title}
@@ -377,17 +384,19 @@ const Game = ({ data }: { data: Ready }) => {
                 </>
               )}
             </p>
-            <FuelPanel
-              start={data.rocket}
-              end={result?.rocket ?? null}
-              pending={willFuel && !result}
-              added={result?.fuelAdded ?? false}
-              note={fuelNote}
-              goldStart={data.gold.balance}
-              goldEnd={result?.gold.balance ?? null}
-              goldAdded={result?.goldAdded ?? 0}
-              goldArea={result?.gold.area ?? data.gold.area}
-            />
+            {!isCommunity && (
+              <FuelPanel
+                start={data.rocket}
+                end={result?.rocket ?? null}
+                pending={willFuel && !result}
+                added={result?.fuelAdded ?? false}
+                note={fuelNote}
+                goldStart={data.gold.balance}
+                goldEnd={result?.gold.balance ?? null}
+                goldAdded={result?.goldAdded ?? 0}
+                goldArea={result?.gold.area ?? data.gold.area}
+              />
+            )}
             {result?.rank && (
               <p>
                 Rank <b>#{result.rank}</b>
@@ -405,14 +414,16 @@ const Game = ({ data }: { data: Ready }) => {
               <button className="btn" onClick={() => setModal('leaderboard')}>
                 Leaderboard
               </button>
-              <button
-                className="btn"
-                onClick={(e) => {
-                  if (!openMissionVote(e, data.rocketStatusPostId)) showToast('Mission post isn’t up yet.');
-                }}
-              >
-                Vote on mission
-              </button>
+              {!isCommunity && (
+                <button
+                  className="btn"
+                  onClick={(e) => {
+                    if (!openMissionVote(e, data.rocketStatusPostId)) showToast('Mission post isn’t up yet.');
+                  }}
+                >
+                  Vote on mission
+                </button>
+              )}
               <button className="btn" onClick={restart}>
                 Play again
               </button>
@@ -422,7 +433,7 @@ const Game = ({ data }: { data: Ready }) => {
                 Join for tomorrow’s puzzle
               </button>
             )}
-            <NextDaily clockOffset={data.serverNow - receivedAt} />
+            {!isCommunity && <NextDaily clockOffset={data.serverNow - receivedAt} />}
           </div>
         </div>
       )}

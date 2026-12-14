@@ -1,9 +1,16 @@
 import { redis, reddit, media } from '@devvit/web/server';
 import { PREVIEW_DATA_URL } from './previewAsset';
-import { KEYS, dailyPuzzleId, ensureDailyPuzzle, getPuzzle } from './puzzle';
+import { KEYS, dailyPuzzleId, ensureDailyPuzzle, getPuzzle, savePuzzle } from './puzzle';
 import { getTopEntries } from './leaderboard';
 import { awardPodiumFinish } from './progress';
 import { getDailyLevel, utcDate } from '../../shared/dailyDifficulty';
+import {
+  sanitizePuzzleTitle,
+  solveCommunityPuzzle,
+  validateCommunityDraft,
+  type CommunityDraft,
+} from '../../shared/communityPuzzle';
+import type { Puzzle } from '../../shared/types';
 
 const SHARE_IMAGE_CACHE_KEY = 'post_share_image_url_v6';
 const LOCK_KEY = (date: string) => `daily_lock:${date}`;
@@ -141,5 +148,107 @@ export const finalizePreviousDailyLeaderboards = async (today = utcDate()): Prom
     } catch (err) {
       console.error(`Failed to post winners comment on ${postId}:`, err);
     }
+  }
+};
+
+const COMMUNITY_DAILY_LIMIT = 3;
+const COMMUNITY_LIMIT_KEY = (username: string, date: string) => `community_created:${username.toLowerCase()}:${date}`;
+
+export type CreateCommunityPostResult =
+  | { ok: true; postId: string; puzzleId: string; par: number }
+  | { ok: false; reason: string };
+
+/**
+ * Validate, solve, and publish a player-created puzzle as a user-owned Reddit post (`runAs: 'USER'`)
+ * so the author retains full ownership and can delete it anytime.
+ */
+export const createCommunityPuzzlePost = async (
+  username: string,
+  rawTitle: string,
+  draft: CommunityDraft
+): Promise<CreateCommunityPostResult> => {
+  const checked = validateCommunityDraft(draft);
+  if (!checked.ok) return checked;
+  const solved = solveCommunityPuzzle(checked.normalized);
+  if (!solved.ok) return solved;
+
+  const date = utcDate();
+  const limitKey = COMMUNITY_LIMIT_KEY(username, date);
+  const count = await redis.incrBy(limitKey, 1);
+  await redis.expire(limitKey, 60 * 60 * 48);
+  if (count > COMMUNITY_DAILY_LIMIT) {
+    await redis.incrBy(limitKey, -1);
+    return { ok: false, reason: `You can post up to ${COMMUNITY_DAILY_LIMIT} puzzles per day.` };
+  }
+
+  const title = sanitizePuzzleTitle(rawTitle) || 'Space Drift';
+  const postTitle = `Community Puzzle: ${title} · par ${solved.par}`;
+  let post: Awaited<ReturnType<typeof reddit.submitCustomPost>> | null = null;
+  try {
+    const shareImageUrl = await getOrUploadShareImageUrl();
+    post = await reddit.submitCustomPost({
+      title: postTitle,
+      runAs: 'USER',
+      styles: shareImageUrl ? { shareImageUrl } : undefined,
+    });
+    if (post.authorName.toLowerCase() !== username.toLowerCase()) {
+      await post.delete();
+      await redis.incrBy(limitKey, -1);
+      return { ok: false, reason: 'Reddit did not allow posting on your behalf.' };
+    }
+
+    const puzzleId = `community-${post.id.replace(/^t3_/, '')}`;
+    const puzzle: Puzzle = {
+      id: puzzleId,
+      kind: 'community',
+      author: username,
+      title,
+      rules: 'launch',
+      edges: 'void',
+      ports: 'catch',
+      width: checked.normalized.width,
+      height: checked.normalized.height,
+      walls: checked.normalized.walls,
+      blocks: checked.normalized.blocks,
+      targets: checked.normalized.targets,
+      par: solved.par,
+      solution: solved.solution,
+      difficulty10: Math.min(10, Math.max(1, solved.par)),
+      date,
+      createdAt: Date.now(),
+    };
+    await savePuzzle(puzzle);
+    await Promise.all([redis.set(KEYS.POST_PUZZLE(post.id), puzzle.id), redis.set(KEYS.PUZZLE_POST(puzzle.id), post.id)]);
+
+    try {
+      await reddit.approve(post.id);
+    } catch (err) {
+      console.error(`Failed to approve community post ${post.id}:`, err);
+    }
+    try {
+      const scores = await reddit.submitComment({
+        id: post.id,
+        text:
+          `🏆 **Scores for ${title}** · by u/${username} · par ${solved.par} launches\n\n` +
+          `Share your result from the game and it lands here.`,
+      });
+      await scores.distinguish(true);
+      await redis.set(SCORES_COMMENT_KEY(post.id), scores.id);
+    } catch (err) {
+      console.error('Failed to post community scores comment:', err);
+    }
+
+    return { ok: true, postId: post.id, puzzleId: puzzle.id, par: solved.par };
+  } catch (err) {
+    await redis.incrBy(limitKey, -1);
+    if (post) {
+      try {
+        await post.delete();
+      } catch {
+        // ignore cleanup failure
+      }
+    }
+    console.error('Failed to create community puzzle post:', err);
+    return { ok: false, reason: 'Could not publish your puzzle right now.' };
   }
 };

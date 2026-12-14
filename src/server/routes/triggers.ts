@@ -46,7 +46,9 @@ triggers.post('/on-post-delete', async (c) => {
       if (number) dels.push(redis.del(KEYS.NUMBER_POST(parseInt(number, 10))));
       if (puzzle) {
         dels.push(redis.del(KEYS.PUZZLE_POST(puzzle.id)));
-        if ((await redis.get(KEYS.DATE_POST(puzzle.date))) === postId) {
+        if (puzzle.kind === 'community') {
+          dels.push(redis.del(KEYS.PUZZLE(puzzle.id)));
+        } else if ((await redis.get(KEYS.DATE_POST(puzzle.date))) === postId) {
           dels.push(redis.del(KEYS.DATE_POST(puzzle.date)), redis.del(`daily_lock:${puzzle.date}`));
         }
       }

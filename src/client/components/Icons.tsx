@@ -117,6 +117,20 @@ const ART = {
     '............',
     '............',
   ],
+  plus: [
+    '............',
+    '.....##.....',
+    '.....##.....',
+    '.....##.....',
+    '.....##.....',
+    '.##########.',
+    '.##########.',
+    '.....##.....',
+    '.....##.....',
+    '.....##.....',
+    '.....##.....',
+    '............',
+  ],
 } satisfies Record<string, string[]>;
 
 export type IconName = keyof typeof ART;
@@ -149,6 +163,7 @@ const RUNS: Record<IconName, Run[]> = {
   close: toRuns(ART.close),
   flame: toRuns(ART.flame),
   gold: toRuns(ART.gold),
+  plus: toRuns(ART.plus),
 };
 
 export const Icon = memo(({ name, className }: { name: IconName; className?: string | undefined }) => (

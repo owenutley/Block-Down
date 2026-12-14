@@ -6,7 +6,7 @@ import { trpc } from './trpc';
 import { SpaceBoard, type BoardCube } from './components/SpaceBoard';
 import { boardFromPuzzle, cellsFromPuzzle, launch, toPosition } from '../shared/launchRules';
 import { DEMO } from '../shared/demoPuzzle';
-import { openGame, openPost } from './utils/navigation';
+import { openBuilder, openGame, openPost } from './utils/navigation';
 import { Streak } from './components/Icons';
 
 type Summary = Awaited<ReturnType<typeof trpc.daily.summary.query>>;
@@ -121,18 +121,26 @@ export const Splash = () => {
   }, []);
 
   const ok = summary?.status === 'ok' ? summary : null;
+  const isCommunity = ok?.kind === 'community';
   const latest = summary && summary.status !== 'ok' ? summary.latestPostId : null;
 
   return (
     <main className="splash">
-      <h1>BLOCK DOWN</h1>
+      <h1>{isCommunity && ok?.title ? ok.title : 'BLOCK DOWN'}</h1>
       <div className="sub">
         {ok ? (
-          <>
-            <span className="chip">Daily #{ok.number}</span>
-            <span className="chip">{ok.label}</span>
-            <span className="chip">par {ok.par}</span>
-          </>
+          isCommunity ? (
+            <>
+              <span className="chip">{ok.author ? `by u/${ok.author}` : 'Community'}</span>
+              <span className="chip">par {ok.par}</span>
+            </>
+          ) : (
+            <>
+              <span className="chip">Daily #{ok.number}</span>
+              <span className="chip">{ok.label}</span>
+              <span className="chip">par {ok.par}</span>
+            </>
+          )
         ) : (
           <span className="chip">Dock blocks in deep space</span>
         )}
@@ -152,22 +160,32 @@ export const Splash = () => {
         </p>
       )}
       {summary?.status === 'retired' && <p className="line">This puzzle used the old rules and is retired.</p>}
-      {summary && summary.status !== 'ok' && latest ? (
+      <div className="splash-actions">
+        {summary && summary.status !== 'ok' && latest ? (
+          <button
+            className="btn primary cta"
+            onClick={(e) => {
+              if (!openGame(e)) openPost(latest);
+            }}
+          >
+            Play today’s daily
+          </button>
+        ) : (
+          // Always enabled: opening the game doesn't need the summary, and the game view handles its own
+          // loading and errors. The summary only adds detail to this page.
+          <button className="btn primary cta" onClick={(e) => openGame(e)}>
+            {ok?.result ? 'Play again' : isCommunity ? 'Play puzzle' : ok && !ok.isToday ? 'Play this puzzle' : 'Play today’s daily'}
+          </button>
+        )}
         <button
-          className="btn primary cta"
+          className="btn splash-create"
           onClick={(e) => {
-            if (!openGame(e)) openPost(latest);
+            if (!openBuilder(e) && latest) openPost(latest);
           }}
         >
-          Play today’s daily
+          Create puzzle
         </button>
-      ) : (
-        // Always enabled: opening the game doesn't need the summary, and the game view handles its own
-        // loading and errors. The summary only adds detail to this page.
-        <button className="btn primary cta" onClick={(e) => openGame(e)}>
-          {ok?.result ? 'Play again' : ok && !ok.isToday ? 'Play this puzzle' : 'Play today’s daily'}
-        </button>
-      )}
+      </div>
     </main>
   );
 };

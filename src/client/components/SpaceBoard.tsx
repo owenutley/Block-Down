@@ -137,7 +137,7 @@ const compileRuns = (rows: readonly string[], palette: Record<string, string>): 
 const ROCK_RUNS = ROCK_VARIANTS.map((rows) => compileRuns(rows, ROCK_PALETTE));
 
 /** Pixel-art asteroid obstacle (16x16, 4 variants). */
-const RockSprite = memo(({ variant }: { variant: number }) => (
+export const RockSprite = memo(({ variant = 0 }: { variant?: number }) => (
   <svg viewBox="0 0 16 16" shapeRendering="crispEdges" aria-hidden="true">
     {ROCK_RUNS[variant]!.map((r) => (
       <rect key={`${r.x}-${r.y}`} x={r.x} y={r.y} width={r.w} height={1} fill={r.fill} />
@@ -147,7 +147,7 @@ const RockSprite = memo(({ variant }: { variant: number }) => (
 RockSprite.displayName = 'RockSprite';
 
 /** Pixel-art fuel canister (16x16), using currentColor for the glowing core. */
-const CubeSprite = memo(() => (
+export const CubeSprite = memo(() => (
   <svg viewBox="0 0 16 16" shapeRendering="crispEdges" aria-hidden="true">
     {/* outer metallic casing */}
     <rect x="3" y="1" width="10" height="1" fill="#e9eef5" />
@@ -172,7 +172,7 @@ const CubeSprite = memo(() => (
 CubeSprite.displayName = 'CubeSprite';
 
 /** Pixel-art docking port socket (16x16) with 4 clamps that lock inward when docked. */
-const PortSprite = memo(() => (
+export const PortSprite = memo(() => (
   <svg viewBox="0 0 16 16" shapeRendering="crispEdges" aria-hidden="true">
     {/* socket bezel */}
     <rect x="3" y="2" width="10" height="12" fill="#3a4a66" />

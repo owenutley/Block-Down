@@ -21,7 +21,7 @@ import {
 import { getUserStreak, recordDailyStreak, recordDistinctStats, recordPuzzleStars, refreshUserTTL } from './core/progress';
 import { getLegacyAwardForPlayer, getLegacyAwardsFor } from './core/legacy';
 import { recordAnalyticsEvent } from './core/analytics';
-import { SCORES_COMMENT_KEY } from './core/post';
+import { createCommunityPuzzlePost, SCORES_COMMENT_KEY } from './core/post';
 import { getDailyStats, getStartedCount, getTotals, recordOpen, recordSolve } from './core/stats';
 import { isModeratorCached } from './dev';
 import { addFuel, getMissionStatus, getRocketPostKind, ROCKET_KEYS, type MissionStatus } from './core/rocket';
@@ -97,6 +97,9 @@ export const appRouter = t.router({
       ]);
       return {
         status: 'ok',
+        kind: puzzle.kind ?? 'daily',
+        author: puzzle.author ?? null,
+        title: puzzle.title ?? null,
         number,
         difficulty10: puzzle.difficulty10,
         label: getDailyLevel(puzzle.difficulty10).label,
@@ -146,9 +149,12 @@ export const appRouter = t.router({
         status: 'ok',
         username: username ?? null,
         puzzle: toPublicPuzzle(puzzle),
+        kind: puzzle.kind ?? 'daily',
+        author: puzzle.author ?? null,
+        title: puzzle.title ?? null,
         number,
         label: getDailyLevel(puzzle.difficulty10).label,
-        isToday: puzzle.date === utcDate(),
+        isToday: puzzle.kind !== 'community' && puzzle.date === utcDate(),
         startedAt,
         serverNow: now,
         result,
@@ -208,11 +214,14 @@ export const appRouter = t.router({
             await redis.del(RESULT_CLAIM_KEY(puzzle.id, username));
             throw err;
           }
+          const isCommunity = puzzle.kind === 'community';
           await countSolve(puzzle.id);
           await recordDistinctStats(username, { targetBlocksCompleted: puzzle.targets.length, blockPushes: launches });
-          await recordSolve(puzzle.id, { launches, par: puzzle.par, seconds, ranked, revealed });
-          // Streaks count today's daily only, so replaying old puzzles can't keep a streak alive.
-          if (puzzle.date === utcDate()) {
+          if (!isCommunity) {
+            await recordSolve(puzzle.id, { launches, par: puzzle.par, seconds, ranked, revealed });
+          }
+          // Streaks and rocket fuel count today's daily only, so replays and community puzzles don't affect them.
+          if (!isCommunity && puzzle.date === utcDate()) {
             streak = (await recordDailyStreak(username)).currentStreak;
             await updateUserStreakFlair(username, streak);
             // The same rule fuels the rocket: one first solve of today's daily per player per day.
@@ -300,11 +309,12 @@ export const appRouter = t.router({
         const number = await redis.get(KEYS.POST_NUMBER(postId));
         const streak = (await getUserStreak(username)).currentStreak;
         const rating = result.revealed ? '💡 solved with the solution shown' : '⭐'.repeat(result.stars);
+        const heading = puzzle.kind === 'community' ? (puzzle.title ?? 'Community Puzzle') : `Daily Puzzle${number ? ` #${number}` : ''}`;
         const summary =
-          `**Daily Puzzle${number ? ` #${number}` : ''}** · ${rating}\n\n` +
+          `**${heading}** · ${rating}\n\n` +
           `- 🚀 **${result.launches}** launches (par ${puzzle.par})\n` +
           (result.seconds < UNTIMED_SECONDS ? `- ⏱️ ${formatTime(result.seconds)}\n` : '') +
-          (streak > 0 ? `- 🔥 ${streak}-day streak\n` : '');
+          (puzzle.kind !== 'community' && streak > 0 ? `- 🔥 ${streak}-day streak\n` : '');
         const note = input.note?.trim();
         const body = note ? `${note}\n\n---\n${summary}` : summary;
 
@@ -322,6 +332,30 @@ export const appRouter = t.router({
           console.error('Failed to post score comment:', err);
           return { success: false, reason: 'Could not post your score right now.' } as const;
         }
+      }),
+
+    /** Validate, solve, and publish a player-created puzzle as a user-owned Reddit post. */
+    create: publicProcedure
+      .input(
+        z.object({
+          title: z.string().max(40),
+          width: z.literal(9),
+          height: z.literal(9),
+          walls: z.array(z.object({ x: z.number().int(), y: z.number().int() })).max(81),
+          blocks: z.array(z.object({ color: z.enum(['blue', 'yellow', 'green']), x: z.number().int(), y: z.number().int() })).min(1).max(3),
+          targets: z.array(z.object({ color: z.enum(['blue', 'yellow', 'green']), x: z.number().int(), y: z.number().int() })).min(1).max(3),
+        })
+      )
+      .mutation(async ({ input }) => {
+        const username = await reddit.getCurrentUsername();
+        if (!username) return { ok: false as const, reason: 'Log in to Reddit to publish a puzzle.' };
+        return createCommunityPuzzlePost(username, input.title, {
+          width: input.width,
+          height: input.height,
+          walls: input.walls,
+          blocks: input.blocks,
+          targets: input.targets,
+        });
       }),
   }),
 
@@ -350,6 +384,30 @@ export const appRouter = t.router({
           reason: res.ok ? undefined : res.reason,
           vote: await getVoteView(status, username),
         };
+      }),
+
+    /** Validate, solve, and publish a player-created puzzle as a user-owned Reddit post. */
+    create: publicProcedure
+      .input(
+        z.object({
+          title: z.string().max(40),
+          width: z.literal(9),
+          height: z.literal(9),
+          walls: z.array(z.object({ x: z.number().int(), y: z.number().int() })).max(81),
+          blocks: z.array(z.object({ color: z.enum(['blue', 'yellow', 'green']), x: z.number().int(), y: z.number().int() })).min(1).max(3),
+          targets: z.array(z.object({ color: z.enum(['blue', 'yellow', 'green']), x: z.number().int(), y: z.number().int() })).min(1).max(3),
+        })
+      )
+      .mutation(async ({ input }) => {
+        const username = await reddit.getCurrentUsername();
+        if (!username) return { ok: false as const, reason: 'Log in to Reddit to publish a puzzle.' };
+        return createCommunityPuzzlePost(username, input.title, {
+          width: input.width,
+          height: input.height,
+          walls: input.walls,
+          blocks: input.blocks,
+          targets: input.targets,
+        });
       }),
   }),
 
@@ -392,6 +450,30 @@ export const appRouter = t.router({
         const event = ANALYTICS_EVENTS.find((e) => e === input.event);
         if (event) await recordAnalyticsEvent(username, event);
         return { success: true };
+      }),
+
+    /** Validate, solve, and publish a player-created puzzle as a user-owned Reddit post. */
+    create: publicProcedure
+      .input(
+        z.object({
+          title: z.string().max(40),
+          width: z.literal(9),
+          height: z.literal(9),
+          walls: z.array(z.object({ x: z.number().int(), y: z.number().int() })).max(81),
+          blocks: z.array(z.object({ color: z.enum(['blue', 'yellow', 'green']), x: z.number().int(), y: z.number().int() })).min(1).max(3),
+          targets: z.array(z.object({ color: z.enum(['blue', 'yellow', 'green']), x: z.number().int(), y: z.number().int() })).min(1).max(3),
+        })
+      )
+      .mutation(async ({ input }) => {
+        const username = await reddit.getCurrentUsername();
+        if (!username) return { ok: false as const, reason: 'Log in to Reddit to publish a puzzle.' };
+        return createCommunityPuzzlePost(username, input.title, {
+          width: input.width,
+          height: input.height,
+          walls: input.walls,
+          blocks: input.blocks,
+          targets: input.targets,
+        });
       }),
   }),
 });

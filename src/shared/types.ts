@@ -11,9 +11,14 @@ export type PortRule = 'catch' | 'pass';
 
 export type PlacedCube = { color: CubeColor; x: number; y: number };
 
+export type PuzzleKind = 'daily' | 'community';
+
 /** A launch-rules puzzle as stored on the server (Redis `puzzle_v2:{id}`). */
 export type Puzzle = {
   id: string;
+  kind?: PuzzleKind;
+  author?: string;
+  title?: string;
   rules: 'launch';
   edges: EdgeRule;
   /** Missing on puzzles generated before ports caught cells: treat as 'pass'. */

@@ -24,6 +24,30 @@ export const openPost = (postId: string): void => {
 };
 
 const VOTE_TAB_KEY = 'bd_open_vote_tab';
+const BUILDER_KEY = 'bd_open_builder';
+
+/** Open the expanded game view directly in the puzzle builder. */
+export const openBuilder = (e: ReactMouseEvent | MouseEvent): boolean => {
+  try {
+    localStorage.setItem(BUILDER_KEY, '1');
+  } catch {
+    // storage can be unavailable in private modes
+  }
+  return openGame(e);
+};
+
+/** Consume the pending "open puzzle builder" flag set from the splash page. */
+export const consumeBuilderFlag = (): boolean => {
+  try {
+    if (localStorage.getItem(BUILDER_KEY)) {
+      localStorage.removeItem(BUILDER_KEY);
+      return true;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return false;
+};
 
 /** Open the mission splash page with the Vote tab selected. */
 export const openMissionVote = (e: ReactMouseEvent | MouseEvent, statusPostId?: string | null): boolean => {
