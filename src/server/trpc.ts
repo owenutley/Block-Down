@@ -24,7 +24,7 @@ import { recordAnalyticsEvent } from './core/analytics';
 import { createCommunityPuzzlePost, SCORES_COMMENT_KEY } from './core/post';
 import { getDailyStats, getStartedCount, getTotals, recordOpen, recordSolve } from './core/stats';
 import { isModeratorCached } from './dev';
-import { addFuel, getMissionStatus, getRocketPostKind, ROCKET_KEYS, type MissionStatus } from './core/rocket';
+import { addFuel, getMissionStatus, getRocketPostKind, ROCKET_KEYS, simulateMissionComplete, type MissionStatus } from './core/rocket';
 import { earnGold, getGold, getVoteView, goldArea, oreDeposits, spendGold, type GoldBalance } from './core/missionVote';
 
 const t = initTRPC.context<Context>().create({ transformer });
@@ -84,9 +84,19 @@ export const appRouter = t.router({
   daily: t.router({
     /** Splash (feed) view: light summary, no puzzle layout and no timer side effects. */
     summary: publicProcedure.query(async () => {
-      const [username, lookup] = await Promise.all([reddit.getCurrentUsername(), getPuzzleForPost(context.postId)]);
+      const [username, lookup, missionStatus] = await Promise.all([
+        reddit.getCurrentUsername(),
+        getPuzzleForPost(context.postId),
+        getMissionStatus(),
+      ]);
+      const mission = {
+        number: missionStatus.mission,
+        phase: missionStatus.phase,
+        planetLook: missionStatus.planetLook,
+        planetName: missionStatus.planetName,
+      };
       if (lookup.kind !== 'puzzle') {
-        return { status: lookup.kind, latestPostId: await getLatestDailyPostId() } as const;
+        return { status: lookup.kind, latestPostId: await getLatestDailyPostId(), mission } as const;
       }
       const { puzzle, number } = lookup;
       const [solves, started, result, streak] = await Promise.all([
@@ -110,6 +120,7 @@ export const appRouter = t.router({
         isToday: puzzle.date === utcDate(),
         result,
         streak: streak?.currentStreak ?? 0,
+        mission,
       } as const;
     }),
   }),
@@ -360,13 +371,26 @@ export const appRouter = t.router({
   }),
 
   rocket: t.router({
-    /** The community rocket, for the pinned status post and the launch post. */
+    /** The community rocket/mission, for the pinned mission post and the launch post. */
     status: publicProcedure.query(async () => {
       const [username, kind] = await Promise.all([reddit.getCurrentUsername(), getRocketPostKind(context.postId)]);
-      const mission = kind?.kind === 'launch' ? kind.mission : undefined;
-      const [status, latestPostId] = await Promise.all([getMissionStatus(mission), getLatestDailyPostId()]);
+      const mission = kind?.mission;
+      const [status, latestPostId, isModerator] = await Promise.all([
+        getMissionStatus(mission),
+        getLatestDailyPostId(),
+        isModeratorCached(username),
+      ]);
       const vote = await getVoteView(status, username);
-      return { post: kind?.kind ?? null, status, latestPostId, vote, serverNow: Date.now() };
+      return { post: kind?.kind ?? null, status, latestPostId, vote, isModerator, serverNow: Date.now() };
+    }),
+
+    /** Moderator-only test action: set current mission progress to 500 and run completion/advance. */
+    simulateComplete: publicProcedure.mutation(async () => {
+      const username = await reddit.getCurrentUsername();
+      if (!(await isModeratorCached(username))) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Moderators only' });
+      }
+      return simulateMissionComplete();
     }),
 
     /** Spend area gold on a destination for the current mission. */

@@ -3,11 +3,13 @@ import './index.css';
 import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { trpc } from './trpc';
-import { SpaceBoard, type BoardCube } from './components/SpaceBoard';
+import { SpaceBoard, type BoardCube, type BoardTheme } from './components/SpaceBoard';
 import { boardFromPuzzle, cellsFromPuzzle, launch, toPosition } from '../shared/launchRules';
 import { DEMO } from '../shared/demoPuzzle';
 import { openBuilder, openGame, openPost } from './utils/navigation';
 import { Streak } from './components/Icons';
+import { PlanetSprite } from './components/PlanetSprite';
+import { GreenHillsBg } from './components/GreenHillsBg';
 
 type Summary = Awaited<ReturnType<typeof trpc.daily.summary.query>>;
 
@@ -52,7 +54,7 @@ const prefersReducedMotion = (): boolean => window.matchMedia?.('(prefers-reduce
  * A real, solvable showcase puzzle (DEMO, not today's daily, so nobody studies the real board before
  * their timer starts), playing its full solution on a loop.
  */
-const DemoBoard = () => {
+const DemoBoard = ({ theme = 'space' }: { theme?: BoardTheme }) => {
   const ref = useRef<HTMLDivElement>(null);
   const [still] = useState(prefersReducedMotion);
   const [beat, setBeat] = useState(still ? SOLVED_BEAT : 0);
@@ -108,6 +110,7 @@ const DemoBoard = () => {
         cubes={cubes}
         selected={solved && !b.thrust ? -1 : riding}
         robot={{ x: at.x, y: at.y, riding: true, moveMs, thrusting: b.thrust, hidden: b.hidden }}
+        theme={theme}
         label="A tug drone docking a fuel cell and an ore deposit in an asteroid field, solving a 4-launch puzzle"
       />
     </div>
@@ -123,9 +126,11 @@ export const Splash = () => {
   const ok = summary?.status === 'ok' ? summary : null;
   const isCommunity = ok?.kind === 'community';
   const latest = summary && summary.status !== 'ok' ? summary.latestPostId : null;
+  const landedGreen = summary?.mission?.planetLook === 'green';
 
   return (
-    <main className="splash">
+    <main className={`splash${landedGreen ? ' is-green-planet' : ''}`}>
+      {landedGreen && <GreenHillsBg />}
       <h1>{isCommunity && ok?.title ? ok.title : 'BLOCK DOWN'}</h1>
       <div className="sub">
         {ok ? (
@@ -144,9 +149,14 @@ export const Splash = () => {
         ) : (
           <span className="chip">Dock blocks in deep space</span>
         )}
+        {landedGreen && (
+          <span className="chip is-green-planet">
+            <PlanetSprite look="green" className="chip-planet" /> Landed on Green Planet
+          </span>
+        )}
       </div>
       <div className="board-wrap">
-        <DemoBoard />
+        <DemoBoard theme={landedGreen ? 'green' : 'space'} />
       </div>
       {ok && (
         <p className="line">

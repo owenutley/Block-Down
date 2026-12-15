@@ -2,15 +2,19 @@ import { expect, vi } from 'vitest';
 import { test } from '../test';
 import { reddit, redis } from '@devvit/web/server';
 import {
+  FIRST_MISSION_GOAL,
   LAUNCH_HOUR_UTC,
   ROCKET_KEYS,
   addFuel,
+  advanceMissionIfComplete,
+  createMissionPost,
   ensureStatusPost,
   forgetRocketPost,
   getMissionStatus,
   getRocketPostKind,
   launchIfDue,
   nextLaunchTime,
+  simulateMissionComplete,
 } from './rocket';
 
 const mockPosts = () => {
@@ -108,7 +112,7 @@ test('the status post is created and pinned once', async () => {
   expect(again).toEqual({ created: false, postId: 't3_rocket1' });
   expect(submit).toHaveBeenCalledTimes(1);
   expect(sticky).toHaveBeenCalledTimes(1);
-  expect(await getRocketPostKind('t3_rocket1')).toEqual({ kind: 'status' });
+  expect(await getRocketPostKind('t3_rocket1')).toEqual({ kind: 'status', mission: 1 });
 });
 
 test('a status post that cannot be pinned is still posted', async () => {
@@ -122,4 +126,59 @@ test('deleting the status post lets it be posted again', async () => {
   await ensureStatusPost();
   await forgetRocketPost('t3_rocket1');
   expect(await ensureStatusPost()).toEqual({ created: true, postId: 't3_rocket2' });
+});
+
+test('advancing after Mission 1 launch posts Mission 2 on the Green Planet with goal 500', async () => {
+  const { submit, sticky } = mockPosts();
+  await ensureStatusPost();
+  await setGoal(1);
+  await addFuel('alice', at('2030-01-07T09:30:00Z'));
+  const due = nextLaunchTime(at('2030-01-07T09:30:00Z')) + 60_000;
+  await launchIfDue(due);
+  sticky.mockClear();
+
+  const res = await advanceMissionIfComplete(due);
+  expect(res).toEqual({ advanced: true, mission: 2, postId: 't3_rocket3' });
+  expect(submit.mock.calls[2]?.[0]).toMatchObject({ entry: 'mission' });
+  expect(sticky).toHaveBeenCalledTimes(1);
+  expect(await getRocketPostKind('t3_rocket3')).toEqual({ kind: 'status', mission: 2 });
+  expect(await getMissionStatus()).toMatchObject({
+    mission: 2,
+    goal: FIRST_MISSION_GOAL,
+    fuel: 0,
+    phase: 'planet',
+    planetLook: 'green',
+    planetName: 'Green Planet',
+    resourcePlural: 'verdant samples',
+  });
+});
+
+test('createMissionPost with forceNew creates and pins a test Mission 2 post', async () => {
+  const { submit, sticky } = mockPosts();
+  const first = await createMissionPost(2, { forceNew: true });
+  const second = await createMissionPost(2, { forceNew: true });
+  expect(first).toEqual({ created: true, postId: 't3_rocket1', pinned: true, mission: 2 });
+  expect(second).toEqual({ created: true, postId: 't3_rocket2', pinned: true, mission: 2 });
+  expect(submit).toHaveBeenCalledTimes(2);
+  expect(sticky).toHaveBeenCalledTimes(2);
+  expect(submit.mock.calls[1]?.[0]).toMatchObject({ entry: 'mission' });
+});
+
+test('simulateMissionComplete sets collected items to 500 and advances to Mission 2', async () => {
+  mockPosts();
+  await ensureStatusPost(); // t3_rocket1
+  const res = await simulateMissionComplete(at('2030-01-07T19:00:00Z'));
+  expect(res).toEqual({
+    previousMission: 1,
+    mission: 2,
+    launchPostId: 't3_rocket2',
+    postId: 't3_rocket3',
+  });
+  expect(await redis.get(ROCKET_KEYS.FUEL(1))).toBe('500');
+  expect(await getMissionStatus()).toMatchObject({
+    mission: 2,
+    goal: 500,
+    planetLook: 'green',
+    statusPostId: 't3_rocket3',
+  });
 });

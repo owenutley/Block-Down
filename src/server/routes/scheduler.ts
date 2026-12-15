@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { createDailyPost } from '../core/post';
 import { advanceDailyPipeline } from '../core/dailyPipeline';
-import { launchIfDue } from '../core/rocket';
+import { advanceMissionIfComplete, launchIfDue } from '../core/rocket';
 
 export const scheduler = new Hono();
 
@@ -15,11 +15,12 @@ scheduler.post('/daily-post', async (c) => {
   }
 });
 
-/** Daily at the launch hour (rocket.ts LAUNCH_HOUR_UTC): launch the rocket if its tank is full. */
+/** Daily at the launch hour (rocket.ts LAUNCH_HOUR_UTC): launch the rocket if its tank is full, and advance if complete. */
 scheduler.post('/rocket-launch', async (c) => {
   try {
     const launchPostId = await launchIfDue();
-    return c.json({ status: 'success', launchPostId }, 200);
+    const missionAdvance = await advanceMissionIfComplete();
+    return c.json({ status: 'success', launchPostId, missionAdvance }, 200);
   } catch (error) {
     console.error(`Rocket launch failed, the hourly job will retry: ${error}`);
     return c.json({ error: String(error) }, 500);
@@ -34,8 +35,12 @@ scheduler.post('/daily-pipeline', async (c) => {
       console.error('Rocket launch failed, retrying next hour:', err);
       return null;
     });
+    const missionAdvance = await advanceMissionIfComplete().catch((err: unknown) => {
+      console.error('Mission advance failed, retrying next hour:', err);
+      return null;
+    });
     const ready = await advanceDailyPipeline(12000);
-    return c.json({ status: 'success', ready, launchPostId }, 200);
+    return c.json({ status: 'success', ready, launchPostId, missionAdvance }, 200);
   } catch (error) {
     console.error(`Error running daily puzzle pipeline: ${error}`);
     return c.json({ error: String(error) }, 500);

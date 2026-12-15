@@ -3,7 +3,7 @@ import type { UiResponse } from '@devvit/web/shared';
 import { createDailyPost } from '../core/post';
 import { isModerator } from '../dev';
 import { getDailyStats, getTotals } from '../core/stats';
-import { ensureStatusPost } from '../core/rocket';
+import { ensureStatusPost, simulateMissionComplete } from '../core/rocket';
 
 export const menu = new Hono();
 
@@ -40,6 +40,27 @@ menu.post('/rocket-status', async (c) => {
   } catch (error) {
     console.error(`Error creating rocket status post: ${error}`);
     return c.json<UiResponse>({ showToast: 'Failed to create the rocket post' }, 400);
+  }
+});
+
+/** Moderator menu (testing): set current mission items to 500 and run completion/advance. */
+menu.post('/mission-simulate', async (c) => {
+  try {
+    if (!(await isModerator())) {
+      return c.json<UiResponse>({ showToast: 'You must be a subreddit moderator to perform this action.' }, 403);
+    }
+    const result = await simulateMissionComplete();
+    if (!result.postId) return c.json<UiResponse>({ showToast: 'Could not advance to the next mission.' }, 400);
+    return c.json<UiResponse>(
+      {
+        showToast: `Mission ${result.previousMission} filled to 500. Mission ${result.mission} is live!`,
+        navigateTo: `https://reddit.com/comments/${result.postId}`,
+      },
+      200
+    );
+  } catch (error) {
+    console.error(`Error simulating mission completion: ${error}`);
+    return c.json<UiResponse>({ showToast: 'Failed to simulate mission completion' }, 400);
   }
 });
 

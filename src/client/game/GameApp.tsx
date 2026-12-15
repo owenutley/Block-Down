@@ -2,12 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { showToast } from '@devvit/web/client';
 import type { LaunchDir, LaunchMove, Position } from '../../shared/types';
 import { trpc } from '../trpc';
-import { SpaceBoard } from '../components/SpaceBoard';
+import { SpaceBoard, type BoardTheme } from '../components/SpaceBoard';
+import { PlanetSprite } from '../components/PlanetSprite';
+import { Asteroid } from '../components/AsteroidSprite';
 import { LegacyBadge } from '../components/LegacyBadge';
 import { Icon, Streak } from '../components/Icons';
 import { Rocket } from '../components/RocketSprite';
 import { FuelPanel } from './FuelPanel';
-import { getMuted, setMuted, playSystemsOnline } from '../utils/audio';
+import { getMuted, setMuted, setSoundTheme, playSystemsOnline } from '../utils/audio';
 import { trackClientEvent } from '../utils/analytics';
 import { consumeBuilderFlag, openMissionVote, openPost } from '../utils/navigation';
 import { useLaunchPlay } from './useLaunchPlay';
@@ -123,6 +125,7 @@ const Game = ({ data }: { data: Ready }) => {
   const [now, setNow] = useState(() => Date.now());
   const [hideWin, setHideWin] = useState(false);
   const [creating, setCreating] = useState(() => consumeBuilderFlag());
+  const [locationOverride, setLocationOverride] = useState<BoardTheme | null>(null);
 
   const onSolved = useCallback(
     (moves: LaunchMove[]) => {
@@ -157,6 +160,7 @@ const Game = ({ data }: { data: Ready }) => {
 
   const act = useCallback((m: string | null) => m && setHint(m), []);
   const launch = useCallback((dir: LaunchDir, startCell?: Position) => act(play.launchDir(dir, startCell)), [act, play]);
+  const handleCellTap = useCallback((x: number, y: number) => act(play.tapCell(x, y)), [act, play]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -236,21 +240,38 @@ const Game = ({ data }: { data: Ready }) => {
   const canShare = Boolean(result) && (ranked || revealed) && sharing !== 'done';
   // The rocket takes one first solve of today's daily per player per day (the server decides; this
   // only picks what to show while it answers).
+  const activeRocket = result?.rocket ?? data.rocket;
+  const isPlanetMission = activeRocket.phase === 'planet';
   const willFuel = data.isToday && !alreadySolved && !result && Boolean(data.username) && !data.rocket.full;
   const fuelNote = !data.username
-    ? 'Log in to Reddit to fuel the rocket.'
+    ? isPlanetMission
+      ? 'Log in to Reddit to contribute to the mission.'
+      : 'Log in to Reddit to fuel the rocket.'
     : !data.isToday
-      ? 'Only today’s daily fuels the rocket.'
-      : (result?.rocket ?? data.rocket).full
-        ? `Tank full. Mission ${data.rocket.mission} is ready for launch.`
-        : 'You’ve fuelled the rocket today.';
+      ? isPlanetMission
+        ? 'Only today’s daily counts toward the mission.'
+        : 'Only today’s daily fuels the rocket.'
+      : activeRocket.full
+        ? isPlanetMission
+          ? `Goal reached. Mission ${activeRocket.mission} is ready for the next phase.`
+          : `Tank full. Mission ${data.rocket.mission} is ready for launch.`
+        : isPlanetMission
+          ? 'You’ve contributed to the mission today.'
+          : 'You’ve fuelled the rocket today.';
+
+  const defaultTheme: BoardTheme = data.rocket.planetLook === 'green' ? 'green' : 'space';
+  const boardTheme: BoardTheme = locationOverride ?? defaultTheme;
+
+  useEffect(() => {
+    setSoundTheme(boardTheme);
+  }, [boardTheme]);
 
   if (creating) {
     return <PuzzleBuilder onClose={() => setCreating(false)} loggedIn={Boolean(data.username)} />;
   }
 
   return (
-    <div className="game">
+    <div className={`game${boardTheme === 'green' ? ' is-green-planet' : ''}`}>
       <div className="game-inner">
         <header className="topbar">
           <div className="left">
@@ -263,6 +284,15 @@ const Game = ({ data }: { data: Ready }) => {
             )}
           </div>
           <div className="right">
+            <button
+              className={`location-toggle${boardTheme === 'green' ? ' is-green' : ''}`}
+              onClick={() => setLocationOverride((prev) => ((prev ?? defaultTheme) === 'green' ? 'space' : 'green'))}
+              aria-label={boardTheme === 'green' ? 'Switch to Deep Space board' : 'Switch to Green Planet board'}
+              title="Toggle location art"
+            >
+              {boardTheme === 'green' ? <PlanetSprite look="green" /> : <Asteroid />}
+              <span className="desktop-only">{boardTheme === 'green' ? 'Green Planet' : 'Deep Space'}</span>
+            </button>
             {data.isModerator && (
               <button className="icon-btn" onClick={() => setModal('stats')} aria-label="Daily stats (moderators)">
                 <Icon name="stats" />
@@ -303,8 +333,9 @@ const Game = ({ data }: { data: Ready }) => {
               selected={play.selected}
               robot={play.robot}
               ghosts={[]}
-              onCellTap={(x, y) => act(play.tapCell(x, y))}
+              onCellTap={handleCellTap}
               onSwipe={launch}
+              theme={boardTheme}
               label={`Puzzle board, ${puzzle.width} by ${puzzle.height}`}
             />
             {play.status === 'lost' && (

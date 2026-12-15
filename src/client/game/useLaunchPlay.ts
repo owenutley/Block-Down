@@ -4,8 +4,8 @@ import { DIRS, DX, DY, boardFromPuzzle, cellsFromPuzzle, isSolved, launch, slide
 import type { BoardCube, BoardGhost } from '../components/SpaceBoard';
 import { playDock, playImpact, playLatch, playLost, playRewind, playStuck, playThrust, playUndock } from '../utils/audio';
 
-const DRIFT_MS = 1000;
-const slideMsFor = (dist: number) => Math.min(520, 90 + 60 * dist);
+const DRIFT_MS = 900;
+const slideMsFor = (dist: number) => Math.min(340, 70 + 40 * dist);
 
 /** Free tile nearest the centre: where the tug drone waits before latching onto a cell. */
 const robotHome = (p: PublicPuzzle): Position => {
@@ -83,7 +83,7 @@ export const useLaunchPlay = (
   /** Latch the tug onto cell `i`. Returns a hint for the player. */
   const select = useCallback((i: number): string | null => {
     if (busy.current || state.current.status !== 'playing' || i < 0 || i >= state.current.cells.length) return null;
-    setRobotMs(220);
+    setRobotMs(150);
     setSelected(i);
     playLatch();
     return 'Swipe, use an arrow key, or tap a marker to launch.';
@@ -115,7 +115,7 @@ export const useLaunchPlay = (
       const move: LaunchMove = { block: target, dir };
       const r = launch(board, c, move);
       if (r.kind === 'stuck') {
-        if (target !== s) setRobotMs(220);
+        if (target !== s) setRobotMs(150);
         playStuck();
         return "Something's right there: that block can't move that way.";
       }

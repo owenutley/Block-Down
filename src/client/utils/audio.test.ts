@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   getMuted,
+  getSoundTheme,
   setMuted,
+  setSoundTheme,
   playDock,
   playImpact,
   playLatch,
@@ -40,8 +42,13 @@ describe('dock sound effects', () => {
     expect(playAll).not.toThrow();
   });
 
-  it('never throws without an audio context (headless)', () => {
+  it('never throws without an audio context (headless) in space or green theme', () => {
     setMuted(false);
+    setSoundTheme('space');
+    expect(getSoundTheme()).toBe('space');
+    expect(playAll).not.toThrow();
+    setSoundTheme('green');
+    expect(getSoundTheme()).toBe('green');
     expect(playAll).not.toThrow();
   });
 });

@@ -37,6 +37,7 @@ export const RocketPage = () => {
   const [amount, setAmount] = useState(1);
   const [voting, setVoting] = useState(false);
   const [voteError, setVoteError] = useState<string | null>(null);
+  const [simulating, setSimulating] = useState(false);
 
   useEffect(() => {
     trpc.rocket.status
@@ -79,6 +80,19 @@ export const RocketPage = () => {
     </button>
   );
 
+  const handleSimulateComplete = async () => {
+    if (simulating) return;
+    setSimulating(true);
+    try {
+      const res = await trpc.rocket.simulateComplete.mutate();
+      if (res.postId) openPost(res.postId);
+    } catch {
+      setVoteError('Could not simulate mission completion.');
+    } finally {
+      setSimulating(false);
+    }
+  };
+
   if (data.post === 'launch') {
     return (
       <main className="rocket-page">
@@ -88,6 +102,13 @@ export const RocketPage = () => {
           {crewLine(status.crew)} delivered {status.goal.toLocaleString()} fuel cells, one daily solve at a time.
         </p>
         {playButton}
+        {data.isModerator && (
+          <div className="mod-test-row">
+            <button className="btn" onClick={() => void handleSimulateComplete()} disabled={simulating}>
+              {simulating ? 'Simulating 500…' : 'Test: Set 500 & Complete'}
+            </button>
+          </div>
+        )}
       </main>
     );
   }
@@ -168,6 +189,13 @@ export const RocketPage = () => {
             </button>
           ) : (
             playButton
+          )}
+          {data.isModerator && (
+            <div className="mod-test-row">
+              <button className="btn" onClick={() => void handleSimulateComplete()} disabled={simulating}>
+                {simulating ? 'Simulating 500…' : 'Test: Set 500 & Complete'}
+              </button>
+            </div>
           )}
         </>
       ) : (

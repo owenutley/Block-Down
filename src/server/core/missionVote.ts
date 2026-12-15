@@ -16,13 +16,18 @@ import type { MissionStatus } from './rocket';
 export const GOLD_PER_ORE = 1;
 
 export type PlanetLook = 'ore' | 'green' | 'red';
-export type VoteOption = { id: string; label: string; destination: string; blurb: string; look: PlanetLook };
+export type VoteIcon = 'green' | 'red' | 'dome' | 'rover';
+export type VoteOption = { id: string; label: string; destination: string; blurb: string; look: PlanetLook; icon?: VoteIcon };
 
 /** What each mission's crew can vote for. Edit to set the next mission's choices. */
 export const MISSION_VOTES: Record<number, VoteOption[]> = {
   1: [
-    { id: 'green', label: 'Green Planet', destination: 'the verdant world', blurb: 'A planet full of green life.', look: 'green' },
-    { id: 'red', label: 'Red Planet', destination: 'the red rock world', blurb: 'A planet full of red rock.', look: 'red' },
+    { id: 'green', label: 'Green Planet', destination: 'the verdant world', blurb: 'A planet full of green life.', look: 'green', icon: 'green' },
+    { id: 'red', label: 'Red Planet', destination: 'the red rock world', blurb: 'A planet full of red rock.', look: 'red', icon: 'red' },
+  ],
+  2: [
+    { id: 'dome', label: 'Research Dome', destination: 'the Research Dome', blurb: 'A pressurized lab to study Green Planet flora.', look: 'green', icon: 'dome' },
+    { id: 'rover', label: 'Rover Bay', destination: 'the Rover Bay', blurb: 'A scout garage to explore the verdant plains.', look: 'green', icon: 'rover' },
   ],
 };
 

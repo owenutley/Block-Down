@@ -2,7 +2,15 @@ import { useEffect, useState } from 'react';
 import { Rocket } from '../components/RocketSprite';
 import { Gold } from '../components/Icons';
 
-type MissionStatus = { mission: number; goal: number; fuel: number; full: boolean };
+type MissionStatus = {
+  mission: number;
+  goal: number;
+  fuel: number;
+  full: boolean;
+  phase?: 'rocket' | 'planet';
+  resourceSingular?: string;
+  resourcePlural?: string;
+};
 
 export type FuelPanelProps = {
   /** The tank when the game opened. */
@@ -42,12 +50,17 @@ export const FuelPanel = ({ start, end, pending, added, note, goldStart, goldEnd
   }, [end, added]);
 
   const fill = shown.goal > 0 ? shown.fuel / shown.goal : 0;
+  const singular = shown.resourceSingular ?? 'fuel cell';
+  const plural = shown.resourcePlural ?? 'fuel cells';
+  const isPlanet = shown.phase === 'planet';
   const title = pending
-    ? 'Delivering your fuel cell…'
+    ? `Delivering your ${singular}…`
     : added && end?.full
-      ? 'You filled the tank! Launch is set.'
+      ? isPlanet
+        ? 'Mission goal reached!'
+        : 'You filled the tank! Launch is set.'
       : added
-        ? '+1 fuel cell delivered'
+        ? `+1 ${singular} delivered`
         : note;
   return (
     <div className="fuel-panel" aria-live="polite">
@@ -55,7 +68,7 @@ export const FuelPanel = ({ start, end, pending, added, note, goldStart, goldEnd
       <div>
         <b>{title}</b>
         <span>
-          Mission {shown.mission} · {shown.fuel.toLocaleString()} / {shown.goal.toLocaleString()} fuel cells
+          Mission {shown.mission} · {shown.fuel.toLocaleString()} / {shown.goal.toLocaleString()} {plural}
         </span>
         <div className="fuel-bar">
           <i style={{ width: `${Math.round(fill * 100)}%` }} />

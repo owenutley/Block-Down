@@ -12,6 +12,9 @@
       },
       "rocket": {
         "entry": "rocket.html"
+      },
+      "mission": {
+        "entry": "mission.html"
       }
     }
   },
@@ -44,6 +47,13 @@
         "location": "subreddit",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/rocket-status"
+      },
+      {
+        "label": "Simulate mission complete (500)",
+        "description": "Set current mission items to 500 and advance to the next mission for testing",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/mission-simulate"
       }
     ]
   },

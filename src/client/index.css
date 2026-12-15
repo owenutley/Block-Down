@@ -72,6 +72,19 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outl
     radial-gradient(60% 50% at 70% 30%, #2b2d6e55, transparent), #060914;
   box-shadow: 0 18px 50px #000a, inset 0 0 0 1px #ffffff12;
 }
+.space-board.is-green {
+  background:
+    radial-gradient(2px 2px at 14% 22%, #7ef29d66, transparent), radial-gradient(2px 2px at 78% 15%, #9ef7c855, transparent),
+    radial-gradient(2.5px 2.5px at 62% 76%, #4be3a055, transparent), radial-gradient(1.5px 1.5px at 28% 64%, #9ef7c844, transparent),
+    radial-gradient(2px 2px at 88% 82%, #7ef29d55, transparent), radial-gradient(1.5px 1.5px at 42% 35%, #4be3a044, transparent),
+    radial-gradient(70% 60% at 45% 40%, #16543b88, transparent),
+    #061a12;
+  box-shadow: 0 18px 50px #000a, inset 0 0 0 1px #4be3a02b;
+  transform: translateZ(0);
+}
+.space-board.is-green .sb-grid {
+  background-image: linear-gradient(#4be3a01f 1px, transparent 1px), linear-gradient(90deg, #4be3a01f 1px, transparent 1px);
+}
 .sb-grid {
   position: absolute; inset: 0; pointer-events: none;
   background-image: linear-gradient(#7aa2ff14 1px, transparent 1px), linear-gradient(90deg, #7aa2ff14 1px, transparent 1px);
@@ -80,12 +93,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outl
 .sb-rock { z-index: 2; }
 .sb-rock svg {
   position: absolute; inset: 5%; width: 90%; height: 90%;
-  filter: drop-shadow(0 3px 0 #0008);
 }
 .sb-port { z-index: 1; }
 .sb-port svg {
   position: absolute; inset: 6%; width: 88%; height: 88%; overflow: visible;
-  filter: drop-shadow(0 0 6px color-mix(in srgb, currentColor 40%, transparent));
 }
 .sb-port-pad { animation: sb-pulse 2.4s ease-in-out infinite; }
 /* Clamps: four pixel tabs that slide in and lock when a cell docks. */
@@ -102,36 +113,37 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outl
 @keyframes sb-pulse { 50% { opacity: 0.55; } }
 
 /* Fuel cell: pixel-art metal canister with a glowing window of cyan fuel / amber salvage. */
-.sb-cube { z-index: 4; transition-property: left, top, transform, opacity; transition-timing-function: cubic-bezier(0.2, 0.7, 0.25, 1); }
+.sb-cube { z-index: 4; will-change: transform; transition-property: transform, opacity; transition-timing-function: cubic-bezier(0.2, 0.7, 0.25, 1); }
 .sb-cube svg {
   position: absolute; inset: 7%; width: 86%; height: 86%;
-  filter: drop-shadow(0 3px 0 #0008) drop-shadow(0 0 8px color-mix(in srgb, currentColor 50%, transparent));
-  transition: transform 0.15s, filter 0.2s;
+  transition: transform 0.15s;
 }
 .sb-cube.is-sel svg {
   transform: scale(1.06);
-  filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 12px currentColor);
+  filter: drop-shadow(0 0 2px #fff);
 }
 .sb-cube.is-home .sb-cube-core {
   transform-box: fill-box; transform-origin: center;
   animation: sb-pump 1.1s ease-out 1;
 }
 .sb-cube.is-home svg {
-  filter: drop-shadow(0 3px 0 #0008) drop-shadow(0 0 14px currentColor);
+  filter: drop-shadow(0 0 8px currentColor);
 }
 @keyframes sb-pump { 0% { filter: brightness(2.2); transform: scaleY(0.6); } 60% { filter: brightness(1.4); } 100% { filter: none; transform: none; } }
 .sb-cube.is-hidden, .sb-robot.is-hidden { opacity: 0; }
-.sb-cube.is-lost { opacity: 0; transform: rotate(200deg) scale(0.4); }
+.sb-cube.is-lost { opacity: 0; }
+.sb-cube.is-lost svg { transform: rotate(200deg) scale(0.4); transition: transform 0.9s ease-in; }
 .sb-ghost { z-index: 3; pointer-events: none; }
 .sb-ghost div {
   position: absolute; inset: 14%; border: 2px dashed currentColor; border-radius: 20%; opacity: 0.75;
   display: grid; place-items: center; background: #0007; font: 700 clamp(11px, 3vw, 18px) / 1 var(--pixel);
 }
 .sb-ghost.is-off div { color: var(--red); border-color: var(--red); border-radius: 50%; opacity: 0.6; }
-.sb-robot { z-index: 6; pointer-events: none; transition-property: left, top, transform, opacity; transition-timing-function: cubic-bezier(0.2, 0.7, 0.25, 1); }
-.sb-robot svg { position: absolute; inset: 11%; width: 78%; height: 78%; filter: drop-shadow(0 3px 0 #0008); }
+.sb-robot { z-index: 6; pointer-events: none; will-change: transform; transition-property: transform, opacity; transition-timing-function: cubic-bezier(0.2, 0.7, 0.25, 1); }
+.sb-robot svg { position: absolute; inset: 11%; width: 78%; height: 78%; transition: transform 0.2s; }
 .sb-robot.is-riding svg { inset: 21% 21% auto; width: 58%; height: 58%; transform: translateY(-32%); }
-.sb-robot.is-lost { opacity: 0; transform: rotate(-160deg) scale(0.4); }
+.sb-robot.is-lost { opacity: 0; }
+.sb-robot.is-lost svg { transform: rotate(-160deg) scale(0.4); transition: transform 0.9s ease-in; }
 .sb-robot .tug-flame { opacity: 0; transition: opacity 0.12s; }
 .sb-robot.is-thrusting .tug-flame { opacity: 1; animation: tug-flicker 0.12s steps(2) infinite; }
 @keyframes tug-flicker { 50% { opacity: 0.55; } }
@@ -164,9 +176,15 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outl
 .splash .sub { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .splash .board-wrap { width: min(100%, 46vh, 300px); }
 .splash .line { margin: 0; color: var(--mute); font-size: 14px; }
-.splash-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-.splash .cta { min-width: 200px; font: 700 18px/1 var(--pixel); min-height: 48px; box-shadow: 0 0 24px #3fd8ff55; }
-.splash .splash-create { min-height: 48px; font: 700 15px/1 var(--pixel); }
+.splash-actions { display: flex; flex-wrap: nowrap; justify-content: center; gap: 6px; width: min(100%, 360px); }
+.splash .cta {
+  flex: 1 1 auto; min-width: 0; padding: 8px 14px; white-space: nowrap;
+  font: 700 clamp(14px, 4vw, 18px)/1 var(--pixel); min-height: 46px; box-shadow: 0 0 24px #3fd8ff55;
+}
+.splash .splash-create {
+  flex: 0 1 auto; min-width: 0; padding: 8px 12px; white-space: nowrap;
+  min-height: 46px; font: 700 clamp(13px, 3.6vw, 15px)/1 var(--pixel);
+}
 
 /* ---------------------------------------------------------------- game (expanded view) */
 .game { height: 100%; overflow-y: auto; }
@@ -395,6 +413,54 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outl
 .vote-spend .btn.primary { width: 100%; }
 .vote-note { margin: 0; font-size: 12px; color: var(--mute); }
 .vote-msg { margin: 0; font-size: 12px; color: var(--red); min-height: 1em; }
+
+/* green planet mission & splash */
+.splash.is-green-planet {
+  position: relative;
+  background: #06161b;
+}
+.splash-bg {
+  position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none;
+  transform: translateZ(0);
+}
+.splash.is-green-planet > :not(.splash-bg) {
+  position: relative; z-index: 1;
+}
+.splash.is-green-planet h1 {
+  text-shadow: 0 2px 0 #04130d, 0 0 24px #4be3a055;
+}
+.chip.is-green-planet {
+  display: inline-flex; align-items: center; gap: 6px;
+  border-color: #2eb87266; background: #2eb8721a; color: #9ef7c8;
+}
+.chip-planet { width: 14px; height: 14px; }
+.rocket-page.is-planet {
+  background: radial-gradient(620px 340px at 50% 85%, #2eb87224, transparent 70%);
+}
+.rocket-page.is-planet .launch-scene {
+  --sh: min(32vh, 196px);
+}
+.fuel-bar.is-green i { background: var(--green); }
+.mod-test-row {
+  position: fixed; top: 10px; right: 10px; z-index: 30; margin: 0;
+}
+.mod-test-row .btn {
+  min-height: 32px; padding: 4px 10px; font-size: 12px; border-radius: 10px;
+}
+.game.is-green-planet {
+  background: #061b14;
+}
+.game.is-green-planet .board-col {
+  transform: translateZ(0);
+}
+.location-toggle {
+  min-height: 44px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--panel-2); display: inline-flex; align-items: center; gap: 6px;
+  font: 700 12px/1 var(--pixel); color: var(--ink); white-space: nowrap;
+}
+.location-toggle:hover { border-color: #3a4c7c; }
+.location-toggle.is-green { border-color: #2eb87266; background: #2eb8721a; color: #9ef7c8; }
+.location-toggle svg { width: 18px; height: 18px; flex: none; }
 
 /* puzzle builder */
 .builder-panel { gap: 8px; }

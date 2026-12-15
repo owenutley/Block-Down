@@ -58,3 +58,15 @@ test('voting closes at launch time and pickDestination chooses the most gold', a
     reason: 'Voting has closed for this mission.',
   });
 });
+
+test('Mission 2 votes on new Green Planet items using the same gold mechanic', async () => {
+  const status = await getMissionStatus(2);
+  await earnGold(2, 'alice', 4);
+  expect(await spendGold(status, 'alice', 'dome', 3)).toEqual({ ok: true });
+  expect(await spendGold(status, 'alice', 'rover', 1)).toEqual({ ok: true });
+
+  const view = await getVoteView(status, 'alice');
+  expect(view.options.map((o) => o.id)).toEqual(['dome', 'rover']);
+  expect(view.options.find((o) => o.id === 'dome')).toMatchObject({ gold: 3, mine: 3, icon: 'dome' });
+  expect(await pickDestination(2)).toMatchObject({ id: 'dome', label: 'Research Dome', gold: 3 });
+});
